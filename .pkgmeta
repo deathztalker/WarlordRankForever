@@ -1,0 +1,13 @@
+package-as: WarlordRank
+
+manual-changelog:
+  filename: CHANGELOG.md
+  markup-type: markdown
+
+license-output: LICENSE
+
+ignore:
+  - .github
+  - .gitignore
+  - .gitattributes
+  - "*.zip"

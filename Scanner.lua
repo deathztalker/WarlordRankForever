@@ -1,0 +1,1196 @@
+-- WarlordRank / Scanner.lua
+-- Author: Deathztalker (John Matias Ortiz Peñailillo) | Character: Augustø Pynøchet
+-- Deteccion automatica PvP v4.1: HKs de carrera, C_CurrencyInfo, eventos y parser en 7 idiomas
+local NS = _G.WarlordRank
+if not NS then return end
+
+local Wipe = _G.wipe or function(t)
+	for k in pairs(t) do t[k] = nil end
+end
+
+local cachedFrameObj = nil
+local scanFrame = CreateFrame("Frame")
+scanFrame:Hide()
+
+local pendingDelay = nil
+local followUpDelay = nil
+local didAutoFullScanThisOpen = false
+local hookedPvPRoots = {}
+local hookedCharChildren = false
+
+-- Buffers reutilizables (sin crear tablas ni closures en cada escaneo)
+local scanNorms = {}
+local scanRaws = {}
+local scanOwners = {}
+local scanOwnerNames = {}
+local scanCount = 0
+local seenFrames = {}
+local foldedAll = {}
+local groupOrder = {}
+local groupParts = {}
+local groupOwner = {}
+local groupOwnerName = {}
+local pGroupOrder = {}
+local pGroupParts = {}
+local pGroupOwner = {}
+local pGroupOwnerName = {}
+
+local PVP_ROOT_NAMES = {
+	"PVPFrame",
+	"HonorFrame",
+	"PVPParentFrame",
+	"PVEFrame",
+	"CharacterFrame",
+	"PVPUIFrame",
+	"CharacterPVPFrame",
+	"ConquestFrame",
+}
+
+local QUEST_KEYWORDS = {
+	"field of honor",
+	"campo de honor",
+	"campos de honor",
+	"campo de honra",
+	"travesia",
+	"call to arms",
+	"llamamiento a las armas",
+	"chamado as armas",
+	"for great honor",
+	"por un gran honor",
+	"por grande honra",
+	"concerted efforts",
+	"esfuerzos concertados",
+	"semanal jcj",
+	"semanal jxj",
+	"pvp weekly",
+	"feld der ehre",
+	"ruf zu den waffen",
+	"fur grosse ehre",
+	"champ d'honneur",
+	"appel aux armes",
+	"pour un grand honneur",
+	"hebdomadaire jcj",
+	"поле чести",
+	"зов к оружию",
+	"荣誉战场",
+	"战斗的召唤",
+}
+
+local ACCENT_MAP = {
+	["\195\161"] = "a", ["\195\160"] = "a", ["\195\164"] = "a", ["\195\162"] = "a", ["\195\163"] = "a",
+	["\195\169"] = "e", ["\195\168"] = "e", ["\195\171"] = "e", ["\195\170"] = "e",
+	["\195\173"] = "i", ["\195\172"] = "i", ["\195\175"] = "i", ["\195\174"] = "i",
+	["\195\179"] = "o", ["\195\178"] = "o", ["\195\182"] = "o", ["\195\180"] = "o", ["\195\181"] = "o",
+	["\195\186"] = "u", ["\195\185"] = "u", ["\195\188"] = "u", ["\195\187"] = "u",
+	["\195\177"] = "n", ["\195\167"] = "c", ["\195\159"] = "ss",
+	["\195\129"] = "A", ["\195\137"] = "E", ["\195\141"] = "I",
+	["\195\147"] = "O", ["\195\154"] = "U", ["\195\145"] = "N",
+	["\195\131"] = "A", ["\195\149"] = "O", ["\195\135"] = "C",
+}
+
+local function FoldLatin(str)
+	if type(str) ~= "string" then return "" end
+	return (string.gsub(str, "\195[\128-\191]", ACCENT_MAP))
+end
+
+local function SafeRegisterEvent(frame, eventName)
+	if frame and frame.RegisterEvent and eventName then
+		pcall(frame.RegisterEvent, frame, eventName)
+	end
+end
+
+local function NormalizeText(raw)
+	if type(raw) ~= "string" then return "" end
+	local s = NS.StripColors(raw)
+	s = string.gsub(s, "|[nN]", " ")
+	s = string.gsub(s, "\194\160", " ")
+	s = string.gsub(s, "\226\128[\147\148]", "-")
+	s = string.gsub(s, "[\r\n]+", " ")
+	s = string.gsub(s, "%s+", " ")
+	s = string.gsub(s, "^%s+", "")
+	s = string.gsub(s, "%s+$", "")
+	return s
+end
+
+local function SafeIsShown(f)
+	if not f or (f.IsForbidden and f:IsForbidden()) or not f.IsShown then return false end
+	local ok, shown = pcall(f.IsShown, f)
+	return ok and NS.IsPlain(shown) and shown == true
+end
+
+local function SafeGetText(region)
+	if not region or (region.IsForbidden and region:IsForbidden()) or not region.GetObjectType then return nil end
+	local okT, otype = pcall(region.GetObjectType, region)
+	if not okT or otype ~= "FontString" then return nil end
+	if not SafeIsShown(region) then return nil end
+	local ok, text = pcall(region.GetText, region)
+	if ok and NS.IsPlain(text) and type(text) == "string" and text ~= "" then
+		return text
+	end
+	return nil
+end
+
+local function SafeGetParent(frame)
+	if not frame or not frame.GetParent then return nil end
+	local ok, p = pcall(frame.GetParent, frame)
+	if ok then return p end
+	return nil
+end
+
+local function SafeGetName(frame)
+	if not frame or not frame.GetName then return nil end
+	local ok, n = pcall(frame.GetName, frame)
+	if ok and NS.IsPlain(n) and type(n) == "string" and n ~= "" then
+		return n
+	end
+	return nil
+end
+
+local function SafeIsQuestFlaggedCompleted(questID)
+	if not questID or questID <= 0 then return false end
+	if type(_G.IsQuestFlaggedCompleted) == "function" then
+		local ok, v = pcall(_G.IsQuestFlaggedCompleted, questID)
+		if ok and NS.IsPlain(v) and v == true then return true end
+	elseif _G.C_QuestLog and type(_G.C_QuestLog.IsQuestFlaggedCompleted) == "function" then
+		local ok, v = pcall(_G.C_QuestLog.IsQuestFlaggedCompleted, questID)
+		if ok and NS.IsPlain(v) and v == true then return true end
+	end
+	return false
+end
+
+local function ResetScanBuffers()
+	scanCount = 0
+	Wipe(scanNorms)
+	Wipe(scanRaws)
+	Wipe(scanOwners)
+	Wipe(scanOwnerNames)
+	Wipe(seenFrames)
+	Wipe(foldedAll)
+	Wipe(groupOrder)
+	Wipe(groupParts)
+	Wipe(groupOwner)
+	Wipe(groupOwnerName)
+	Wipe(pGroupOrder)
+	Wipe(pGroupParts)
+	Wipe(pGroupOwner)
+	Wipe(pGroupOwnerName)
+end
+
+local function IsDescendantOf(frame, ancestor)
+	if not frame or not ancestor then return false end
+	local cur = frame
+	for _ = 1, 16 do
+		if cur == ancestor then return true end
+		cur = SafeGetParent(cur)
+		if not cur then break end
+	end
+	return false
+end
+
+function NS:GetCachedPvPFrame()
+	if cachedFrameObj and not (cachedFrameObj.IsForbidden and cachedFrameObj:IsForbidden()) then
+		return cachedFrameObj
+	end
+	local db = self:EnsureDB()
+	if type(db.cachedPvPFrame) == "string" and db.cachedPvPFrame ~= "" then
+		local f = _G[db.cachedPvPFrame]
+		if f and not (f.IsForbidden and f:IsForbidden()) then
+			cachedFrameObj = f
+			return f
+		end
+	end
+	return nil
+end
+
+local function IsPvPFrameShown()
+	for i = 1, #PVP_ROOT_NAMES do
+		local f = _G[PVP_ROOT_NAMES[i]]
+		if SafeIsShown(f) then return true end
+	end
+	if cachedFrameObj and SafeIsShown(cachedFrameObj) then
+		return true
+	end
+	return false
+end
+
+local function HookFrameOnce(f)
+	if not f or hookedPvPRoots[f] or (f.IsForbidden and f:IsForbidden()) or not f.HookScript then
+		return
+	end
+	hookedPvPRoots[f] = true
+	f:HookScript("OnShow", function()
+		NS:ScheduleScan(0.15, true)
+	end)
+	f:HookScript("OnHide", function()
+		if not IsPvPFrameShown() then
+			didAutoFullScanThisOpen = false
+		end
+	end)
+end
+
+local function HookChildrenVararg(ok, ...)
+	if not ok then return end
+	local n = select("#", ...)
+	for i = 1, n do
+		HookFrameOnce(select(i, ...))
+	end
+end
+
+local function HookKnownPvPRoots()
+	for i = 1, #PVP_ROOT_NAMES do
+		HookFrameOnce(_G[PVP_ROOT_NAMES[i]])
+	end
+	if cachedFrameObj then
+		HookFrameOnce(cachedFrameObj)
+	end
+	if not hookedCharChildren and _G.CharacterFrame and _G.CharacterFrame.GetChildren then
+		hookedCharChildren = true
+		HookChildrenVararg(pcall(_G.CharacterFrame.GetChildren, _G.CharacterFrame))
+	end
+end
+
+function NS:SyncCharacterPvPStats()
+	local db = self:EnsureDB()
+	local changed = false
+
+	if type(UnitPVPRank) == "function" then
+		local okR, rankID = pcall(UnitPVPRank, "player")
+		if okR and self.IsPlain(rankID) and type(rankID) == "number" and rankID >= 5 then
+			local num = rankID - 4
+			if num ~= (db.rankNumber or 0) then
+				db.rankNumber = num
+				changed = true
+			end
+			if type(GetPVPRankInfo) == "function" then
+				local okI, rName, rNum = pcall(GetPVPRankInfo, rankID, "player")
+				if okI and self.IsPlain(rName) and type(rName) == "string" and rName ~= "" and rName ~= db.rankName then
+					db.rankName = rName
+					changed = true
+				end
+				if okI and self.IsPlain(rNum) and type(rNum) == "number" and rNum > 0 and rNum ~= db.rankNumber then
+					db.rankNumber = rNum
+					changed = true
+				end
+			end
+		end
+	end
+
+	if type(GetPVPRankProgress) == "function" then
+		local okP, pct = pcall(GetPVPRankProgress)
+		if okP and self.IsPlain(pct) and type(pct) == "number" and pct >= 0 and pct <= 1 then
+			if math.abs((db.rankProgressPct or 0) - pct) > 0.0005 then
+				db.rankProgressPct = pct
+				if (db.rankCurrent or 0) == 0 and (db.rankMax or 0) > 0 and pct > 0 then
+					db.rankCurrent = math.floor(pct * db.rankMax + 0.5)
+					changed = true
+				end
+			end
+		end
+	end
+
+	if type(GetPVPSessionStats) == "function" then
+		local okS, hk = pcall(GetPVPSessionStats)
+		if okS and self.IsPlain(hk) and type(hk) == "number" and db.hkToday ~= hk then
+			db.hkToday = hk
+			changed = true
+		end
+	end
+
+	if type(GetPVPYesterdayStats) == "function" then
+		local okY, hk = pcall(GetPVPYesterdayStats)
+		if okY and self.IsPlain(hk) and type(hk) == "number" and db.hkYesterday ~= hk then
+			db.hkYesterday = hk
+			changed = true
+		end
+	end
+
+	if type(GetPVPThisWeekStats) == "function" then
+		local okW, hk = pcall(GetPVPThisWeekStats)
+		if okW and self.IsPlain(hk) and type(hk) == "number" and db.hkWeek ~= hk then
+			db.hkWeek = hk
+			changed = true
+		end
+	end
+
+	if type(GetPVPLastWeekStats) == "function" then
+		local okLW, hk = pcall(GetPVPLastWeekStats)
+		if okLW and self.IsPlain(hk) and type(hk) == "number" and db.hkLastWeek ~= hk then
+			db.hkLastWeek = hk
+			changed = true
+		end
+	end
+
+	local hkLife = nil
+	local highRankID = 0
+	if type(GetPVPLifetimeStats) == "function" then
+		local okL, v1, v2, v3 = pcall(GetPVPLifetimeStats)
+		if okL then
+			if self.IsPlain(v1) and type(v1) == "number" then
+				hkLife = v1
+			end
+			if self.IsPlain(v3) and type(v3) == "number" and v3 > 0 then
+				highRankID = v3
+			elseif self.IsPlain(v2) and type(v2) == "number" and v2 > 0 then
+				highRankID = v2
+			end
+		end
+	end
+	if (not hkLife or hkLife == 0) and type(_G.GetStatistic) == "function" then
+		local okSt, statVal = pcall(_G.GetStatistic, 588)
+		if okSt and self.IsPlain(statVal) then
+			local parsed = self.ParseNumber(tostring(statVal or ""))
+			if parsed and parsed > (hkLife or 0) then
+				hkLife = parsed
+			end
+		end
+	end
+	hkLife = math.max(hkLife or 0, db.hkLifetime or 0, db.hkToday or 0, db.hkWeek or 0)
+	if hkLife > 0 and db.hkLifetime ~= hkLife then
+		db.hkLifetime = hkLife
+		changed = true
+	end
+
+	if highRankID >= 5 then
+		local hNum = highRankID - 4
+		local hName = ""
+		if type(GetPVPRankInfo) == "function" then
+			local okH, rName, rNum = pcall(GetPVPRankInfo, highRankID, "player")
+			if okH then
+				if self.IsPlain(rName) and type(rName) == "string" then hName = rName end
+				if self.IsPlain(rNum) and type(rNum) == "number" and rNum > 0 then hNum = rNum end
+			end
+		end
+		if hNum > (db.highestRankNumber or 0) or (hNum == (db.highestRankNumber or 0) and hName ~= "" and hName ~= db.highestRankName) then
+			db.highestRankNumber = hNum
+			if hName ~= "" then db.highestRankName = hName end
+			changed = true
+		end
+	end
+	if (db.rankNumber or 0) > (db.highestRankNumber or 0) then
+		db.highestRankNumber = db.rankNumber
+		if type(db.rankName) == "string" and db.rankName ~= "" then
+			db.highestRankName = db.rankName
+		end
+		changed = true
+	end
+
+	if changed and self.RefreshUI then
+		self:RefreshUI()
+	end
+end
+
+-- Sonda directa a C_CurrencyInfo (WoW Forever puede exponer puntos de rango como moneda)
+function NS:TrySyncFromCurrencyAPI()
+	if not _G.C_CurrencyInfo then return false end
+	local db = self:EnsureDB()
+	local updated = false
+
+	local function applyCurrencyInfo(info, cid)
+		if not info or not self.IsPlain(info) or type(info) ~= "table" then return false end
+		local rawName = self.IsPlain(info.name) and type(info.name) == "string" and info.name or ""
+		local name = rawName ~= "" and string.lower(FoldLatin(rawName)) or ""
+		if name == "" then return false end
+		local isRankPoints = string.find(name, "puntos de rango", 1, true)
+			or string.find(name, "rank points", 1, true)
+			or string.find(name, "pontos de classificacao", 1, true)
+			or string.find(name, "pontos de ranque", 1, true)
+			or string.find(name, "rangpunkte", 1, true)
+			or string.find(name, "points de rang", 1, true)
+			or string.find(name, "очки ранга", 1, true)
+			or string.find(rawName, "军阶点数", 1, true)
+		if not isRankPoints then return false end
+
+		if cid and cid > 0 and db.rankCurrencyID ~= cid then
+			db.rankCurrencyID = cid
+		end
+
+		local qty = self.IsPlain(info.quantity) and type(info.quantity) == "number" and info.quantity or nil
+		local earned = self.IsPlain(info.totalEarned) and type(info.totalEarned) == "number" and info.totalEarned or nil
+		local maxQty = self.IsPlain(info.maxQuantity) and type(info.maxQuantity) == "number" and info.maxQuantity or nil
+
+		local bestTot = (earned and earned > 0 and (not qty or earned >= qty)) and earned or qty
+		if bestTot and bestTot > 0 and db.totalPoints ~= bestTot then
+			db.totalPoints = bestTot
+			updated = true
+		end
+		if maxQty and maxQty >= 1000 and db.weeklyCap ~= maxQty then
+			db.weeklyCap = maxQty
+			updated = true
+		end
+		if updated then
+			db.lastScanAt = (time and time()) or db.lastScanAt or 0
+			self:Debug(string.format("Sync C_CurrencyInfo (%s): %d / %d", tostring(info.name), db.totalPoints or 0, db.weeklyCap or 0))
+		end
+		return true
+	end
+
+	if db.rankCurrencyID and type(_G.C_CurrencyInfo.GetCurrencyInfo) == "function" then
+		local ok, info = pcall(_G.C_CurrencyInfo.GetCurrencyInfo, db.rankCurrencyID)
+		if ok and applyCurrencyInfo(info, db.rankCurrencyID) then
+			if updated and self.RefreshUI then self:RefreshUI() end
+			return updated
+		end
+	end
+
+	if type(_G.C_CurrencyInfo.GetCurrencyListSize) == "function" and type(_G.C_CurrencyInfo.GetCurrencyListInfo) == "function" then
+		local okS, count = pcall(_G.C_CurrencyInfo.GetCurrencyListSize)
+		if okS and self.IsPlain(count) and type(count) == "number" and count > 0 then
+			for i = 1, math.min(count, 120) do
+				local okI, info = pcall(_G.C_CurrencyInfo.GetCurrencyListInfo, i)
+				if okI and info and self.IsPlain(info) and type(info) == "table" and not info.isHeader then
+					local cid = nil
+					if type(_G.C_CurrencyInfo.GetCurrencyListLink) == "function" and type(_G.C_CurrencyInfo.GetCurrencyIDFromLink) == "function" then
+						local okL, link = pcall(_G.C_CurrencyInfo.GetCurrencyListLink, i)
+						if okL and self.IsPlain(link) and type(link) == "string" then
+							local okC, id = pcall(_G.C_CurrencyInfo.GetCurrencyIDFromLink, link)
+							if okC and self.IsPlain(id) and type(id) == "number" then cid = id end
+						end
+					end
+					if applyCurrencyInfo(info, cid) then
+						break
+					end
+				end
+			end
+		end
+	end
+
+	if updated and self.RefreshUI then self:RefreshUI() end
+	return updated
+end
+
+local function MatchesPvPQuestTitle(title, questID, db)
+	if questID and db and db.knownWeeklyQuests and db.knownWeeklyQuests[questID] then
+		return true
+	end
+	if type(title) ~= "string" or title == "" then return false end
+	local low = string.lower(FoldLatin(title))
+	for i = 1, #QUEST_KEYWORDS do
+		if string.find(low, QUEST_KEYWORDS[i], 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function ExtractQuestProgress(questIdx, isComplete, questID)
+	local ready = (isComplete == 1 or isComplete == true)
+	local progText = nil
+
+	if type(GetNumQuestLeaderBoards) == "function" and type(GetQuestLogLeaderBoard) == "function" then
+		local okN, numObj = pcall(GetNumQuestLeaderBoards, questIdx)
+		if okN and NS.IsPlain(numObj) and type(numObj) == "number" and numObj > 0 then
+			local allDone = true
+			local curSum, reqSum = 0, 0
+			local firstDesc = nil
+			for o = 1, numObj do
+				local okO, desc, _, finished = pcall(GetQuestLogLeaderBoard, o, questIdx)
+				if okO and NS.IsPlain(desc) and type(desc) == "string" then
+					if not firstDesc then firstDesc = desc end
+					local a, b = string.match(desc, "(%d+)%s*/%s*(%d+)")
+					if a and b then
+						curSum = curSum + (tonumber(a) or 0)
+						reqSum = reqSum + (tonumber(b) or 0)
+					end
+					if not finished then allDone = false end
+				end
+			end
+			if numObj > 0 and allDone then ready = true end
+			if reqSum > 0 then
+				progText = string.format("%d/%d", curSum, reqSum)
+			elseif firstDesc then
+				progText = firstDesc
+			end
+		end
+	end
+
+	if not progText and questID and questID > 0 and _G.C_QuestLog and type(_G.C_QuestLog.GetQuestObjectives) == "function" then
+		local okO, objs = pcall(_G.C_QuestLog.GetQuestObjectives, questID)
+		if okO and NS.IsPlain(objs) and type(objs) == "table" and #objs > 0 then
+			local allDone = true
+			local curSum, reqSum = 0, 0
+			local firstText = nil
+			for i = 1, #objs do
+				local obj = objs[i]
+				if type(obj) == "table" then
+					if not firstText and NS.IsPlain(obj.text) and type(obj.text) == "string" then
+						firstText = obj.text
+					end
+					if NS.IsPlain(obj.numFulfilled) and NS.IsPlain(obj.numRequired)
+						and type(obj.numFulfilled) == "number" and type(obj.numRequired) == "number" and obj.numRequired > 0 then
+						curSum = curSum + obj.numFulfilled
+						reqSum = reqSum + obj.numRequired
+					end
+					if not obj.finished then allDone = false end
+				end
+			end
+			if allDone then ready = true end
+			if reqSum > 0 then
+				progText = string.format("%d/%d", curSum, reqSum)
+			elseif firstText then
+				progText = firstText
+			end
+		end
+	end
+
+	return ready, progText
+end
+
+-- Escanea misiones semanales activas, completadas (por ID conocido) y calcula faltantes
+function NS:ScanWeeklyPvPQuests()
+	self:CheckWeeklyRollover()
+	local db = self:EnsureDB()
+
+	for qid, title in pairs(db.knownWeeklyQuests or {}) do
+		if SafeIsQuestFlaggedCompleted(qid) and not db.weeklyCompleted[qid] then
+			db.weeklyCompleted[qid] = { title = title, at = (time and time()) or 0 }
+		end
+	end
+
+	local activeList = {}
+	if type(GetNumQuestLogEntries) == "function" and type(GetQuestLogTitle) == "function" then
+		local okN, numEntries = pcall(GetNumQuestLogEntries)
+		if okN and self.IsPlain(numEntries) and type(numEntries) == "number" then
+			for i = 1, numEntries do
+				local okQ, title, _, _, isHeader, _, isComplete, _, qid = pcall(GetQuestLogTitle, i)
+				if okQ and self.IsPlain(title) and not isHeader and MatchesPvPQuestTitle(title, qid, db) then
+					local ready, progText = ExtractQuestProgress(i, isComplete, qid)
+					if qid and qid > 0 then
+						db.knownWeeklyQuests[qid] = title
+					end
+					table.insert(activeList, {
+						id = qid,
+						title = title,
+						ready = ready,
+						progress = progText,
+					})
+				end
+			end
+		end
+	elseif _G.C_QuestLog and type(_G.C_QuestLog.GetNumQuestLogEntries) == "function" and type(_G.C_QuestLog.GetInfo) == "function" then
+		local okN, numEntries = pcall(_G.C_QuestLog.GetNumQuestLogEntries)
+		if okN and self.IsPlain(numEntries) and type(numEntries) == "number" then
+			for i = 1, numEntries do
+				local okI, info = pcall(_G.C_QuestLog.GetInfo, i)
+				if okI and self.IsPlain(info) and type(info) == "table" and not info.isHeader then
+					local qid = info.questID
+					local title = info.title
+					if MatchesPvPQuestTitle(title, qid, db) then
+						local isComp = false
+						if _G.C_QuestLog.IsComplete and qid then
+							local okC, c = pcall(_G.C_QuestLog.IsComplete, qid)
+							if okC and self.IsPlain(c) then isComp = (c == true) end
+						end
+						local ready, progText = ExtractQuestProgress(i, isComp, qid)
+						if qid and qid > 0 then
+							db.knownWeeklyQuests[qid] = title
+						end
+						table.insert(activeList, {
+							id = qid,
+							title = title,
+							ready = ready,
+							progress = progText,
+						})
+					end
+				end
+			end
+		end
+	end
+
+	db.activeWeeklyList = activeList
+	db.detectedQuests = self.Clamp(#activeList, 0, 10)
+	if #activeList > (db.expectedWeeklies or 1) then
+		db.expectedWeeklies = #activeList
+	end
+
+	self:MarkWeeklyDirty()
+	if self.RefreshUI then
+		self:RefreshUI()
+	end
+end
+
+local function ResolvePanelRoot(owner)
+	if not owner then return nil, nil end
+	local best = owner
+	local cur = owner
+	for _ = 1, 6 do
+		local parent = SafeGetParent(cur)
+		if not parent or parent == _G.UIParent then
+			best = cur
+			break
+		end
+		if parent == _G.CharacterFrame or parent == _G.PVPParentFrame then
+			best = cur
+			break
+		end
+		cur = parent
+		best = cur
+	end
+	return best, SafeGetName(best)
+end
+
+local function ExtractFromStrings(db)
+	local updated = false
+	local gotTotal, gotRankPts, gotCapInc, gotR14, gotRankName = false, false, false, false, false
+
+	local function NoteOwner(owner, ownerName)
+		if not owner then return end
+		local root, rootName = ResolvePanelRoot(owner)
+		local target = root or owner
+		cachedFrameObj = target
+		if rootName and rootName ~= "" then
+			db.cachedPvPFrame = rootName
+		elseif ownerName and ownerName ~= "" then
+			db.cachedPvPFrame = ownerName
+		end
+		HookFrameOnce(target)
+	end
+
+	local function TryMatchText(lowFolded, rawNorm, owner, ownerName)
+		local matchedPts = false
+
+		if not gotTotal then
+			local totStr, capStr = string.match(lowFolded, "progreso de rango total%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
+				or string.match(lowFolded, "total rank progress%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
+				or string.match(lowFolded, "progresso de ranque total%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
+				or string.match(lowFolded, "gesamter rangfortschritt%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
+				or string.match(lowFolded, "progression de rang totale%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
+				or string.match(lowFolded, "общий прогресс ранга%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
+				or (rawNorm and string.match(rawNorm, "总军阶进度%s*[:：]?%s*([%d%.,]+)%s*/%s*([%d%.,]+)"))
+			if totStr and capStr then
+				local totVal = NS.ParseNumber(totStr)
+				local capVal = NS.ParseNumber(capStr)
+				if totVal and capVal and capVal > 0 then
+					if db.totalPoints ~= totVal or db.weeklyCap ~= capVal then
+						db.totalPoints = totVal
+						db.weeklyCap = capVal
+						updated = true
+					end
+					gotTotal = true
+					matchedPts = true
+					NS:Debug("Match total/cap: " .. totVal .. " / " .. capVal)
+				end
+			end
+		end
+
+		if not gotRankPts then
+			local rCurStr, rMaxStr = string.match(lowFolded, "puntos de rango%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
+				or string.match(lowFolded, "rank points%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
+				or string.match(lowFolded, "pontos de ranque%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
+				or string.match(lowFolded, "pontos de classificacao%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
+				or string.match(lowFolded, "rangpunkte%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
+				or string.match(lowFolded, "points de rang%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
+				or string.match(lowFolded, "очки ранга%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
+				or (rawNorm and string.match(rawNorm, "军阶点数%s*[:：]?%s*([%d%.,]+)%s*/%s*([%d%.,]+)"))
+			if rCurStr and rMaxStr then
+				local rCur = NS.ParseNumber(rCurStr)
+				local rMax = NS.ParseNumber(rMaxStr)
+				if rCur and rMax and rMax > 0 then
+					if db.rankCurrent ~= rCur or db.rankMax ~= rMax then
+						db.rankCurrent = rCur
+						db.rankMax = rMax
+						updated = true
+					end
+					gotRankPts = true
+					matchedPts = true
+					NS:Debug("Match rank points: " .. rCur .. " / " .. rMax)
+				end
+			end
+		end
+
+		if not gotCapInc then
+			local incStr = string.match(lowFolded, "aumento de limite[^%d]*([%d%.,]+)")
+				or string.match(lowFolded, "weekly cap increase[^%d]*([%d%.,]+)")
+				or string.match(lowFolded, "aumento do limite[^%d]*([%d%.,]+)")
+				or string.match(lowFolded, "wochencap%-erhohung[^%d]*([%d%.,]+)")
+				or string.match(lowFolded, "augmentation de limite[^%d]*([%d%.,]+)")
+				or string.match(lowFolded, "увеличение лимита[^%d]*([%d%.,]+)")
+				or (rawNorm and string.match(rawNorm, "本周上限提升[^%d]*([%d%.,]+)"))
+			if incStr then
+				local inc = NS.ParseNumber(incStr)
+				if inc then
+					if db.weeklyCapIncrease ~= inc then
+						db.weeklyCapIncrease = inc
+						updated = true
+					end
+					gotCapInc = true
+					NS:Debug("Match weekly cap increase: " .. inc)
+				end
+			end
+		end
+
+		if not gotR14 then
+			local r14Str = string.match(lowFolded, "maximo de%s*([%d%.,]+)%s*para el rango%s*14")
+				or string.match(lowFolded, "maximum of%s*([%d%.,]+)%s*for rank%s*14")
+				or string.match(lowFolded, "maximo de%s*([%d%.,]+)%s*para o ranque%s*14")
+				or string.match(lowFolded, "maximum von%s*([%d%.,]+)%s*fur rang%s*14")
+				or string.match(lowFolded, "maximum de%s*([%d%.,]+)%s*pour le rang%s*14")
+			if r14Str then
+				local r14Val = NS.ParseNumber(r14Str)
+				if r14Val and r14Val >= 5000 then
+					if db.r14Target ~= r14Val then
+						db.r14Target = r14Val
+						updated = true
+					end
+					gotR14 = true
+				end
+			end
+		end
+
+		if not gotRankName and rawNorm then
+			local foldedNorm = FoldLatin(rawNorm)
+			local rNumStr, rName = string.match(foldedNorm, "^[Rr][Aa][Nn][Gg][Oo]%s+(%d+)%s*[%-%:]%s*(.+)$")
+				or string.match(foldedNorm, "^[Rr][Aa][Nn][Kk]%s+(%d+)%s*[%-%:]%s*(.+)$")
+				or string.match(foldedNorm, "^[Rr][Aa][Nn][Qq][Uu][Ee]%s+(%d+)%s*[%-%:]%s*(.+)$")
+				or string.match(foldedNorm, "^[Rr][Aa][Nn][Gg]%s+(%d+)%s*[%-%:]%s*(.+)$")
+			if not rNumStr then
+				local sPos, _, num2, name2 = string.find(foldedNorm, "[Rr][Aa][Nn][Gg][Oo]%s+(%d+)%s*[%-%:]%s*([^%|]+)")
+				if not sPos then
+					sPos, _, num2, name2 = string.find(foldedNorm, "[Rr][Aa][Nn][Kk]%s+(%d+)%s*[%-%:]%s*([^%|]+)")
+				end
+				if not sPos then
+					sPos, _, num2, name2 = string.find(foldedNorm, "[Rr][Aa][Nn][Qq][Uu][Ee]%s+(%d+)%s*[%-%:]%s*([^%|]+)")
+				end
+				if not sPos then
+					sPos, _, num2, name2 = string.find(foldedNorm, "[Rr][Aa][Nn][Gg]%s+(%d+)%s*[%-%:]%s*([^%|]+)")
+				end
+				if sPos then rNumStr, rName = num2, name2 end
+			end
+			if rNumStr and rName then
+				local rNum = tonumber(rNumStr)
+				local origNumStr, origName = string.match(rawNorm, "[Rr][Aa][Nn][Gg][Oo]%s+(%d+)%s*[%-%:]%s*([^%|]+)")
+				if not origNumStr then
+					origNumStr, origName = string.match(rawNorm, "[Rr][Aa][Nn][Kk]%s+(%d+)%s*[%-%:]%s*([^%|]+)")
+				end
+				if not origNumStr then
+					origNumStr, origName = string.match(rawNorm, "[Rr][Aa][Nn][Qq][Uu][Ee]%s+(%d+)%s*[%-%:]%s*([^%|]+)")
+				end
+				if not origNumStr then
+					origNumStr, origName = string.match(rawNorm, "[Rr][Aa][Nn][Gg]%s+(%d+)%s*[%-%:]%s*([^%|]+)")
+				end
+				local cleanName = string.gsub((origName or rName), "%s+$", "")
+				if rNum and cleanName ~= "" then
+					if db.rankNumber ~= rNum or db.rankName ~= cleanName then
+						db.rankNumber = rNum
+						db.rankName = cleanName
+						updated = true
+					end
+					gotRankName = true
+					NS:Debug("Match rank: " .. rNum .. " - " .. cleanName)
+				end
+			end
+		end
+
+		if matchedPts and owner then
+			NoteOwner(owner, ownerName)
+		end
+	end
+
+	local gCount = 0
+	local pgCount = 0
+	for i = 1, scanCount do
+		local norm = scanNorms[i]
+		local owner = scanOwners[i]
+		local ownerName = scanOwnerNames[i]
+		local lowFold = string.lower(FoldLatin(norm))
+		foldedAll[i] = lowFold
+
+		if owner then
+			local parts = groupParts[owner]
+			if not parts then
+				parts = {}
+				groupParts[owner] = parts
+				groupOwner[owner] = owner
+				groupOwnerName[owner] = ownerName
+				gCount = gCount + 1
+				groupOrder[gCount] = owner
+			end
+			parts[#parts + 1] = lowFold
+
+			local parent = SafeGetParent(owner)
+			if parent and parent ~= _G.UIParent then
+				local pParts = pGroupParts[parent]
+				if not pParts then
+					pParts = {}
+					pGroupParts[parent] = pParts
+					pGroupOwner[parent] = owner
+					pGroupOwnerName[parent] = ownerName
+					pgCount = pgCount + 1
+					pGroupOrder[pgCount] = parent
+				end
+				pParts[#pParts + 1] = lowFold
+			end
+		end
+
+		TryMatchText(lowFold, norm, owner, ownerName)
+	end
+
+	-- Agrupa textos divididos en multiples FontStrings dentro del mismo frame
+	if not (gotTotal and gotRankPts and gotCapInc and gotR14) then
+		for i = 1, gCount do
+			local owner = groupOrder[i]
+			local parts = groupParts[owner]
+			if #parts > 1 then
+				TryMatchText(table.concat(parts, " "), nil, groupOwner[owner], groupOwnerName[owner])
+			end
+		end
+	end
+
+	-- Agrupa textos divididos entre frames hermanos (label en un child, valor en otro child)
+	if not (gotTotal and gotRankPts and gotCapInc and gotR14) then
+		for i = 1, pgCount do
+			local parent = pGroupOrder[i]
+			local parts = pGroupParts[parent]
+			if #parts > 1 then
+				TryMatchText(table.concat(parts, " "), nil, pGroupOwner[parent], pGroupOwnerName[parent])
+			end
+		end
+	end
+
+	if not (gotTotal and gotRankPts and gotCapInc and gotR14) and scanCount > 1 then
+		TryMatchText(table.concat(foldedAll, " ", 1, scanCount), nil, nil, nil)
+	end
+
+	-- Respaldo seguro para cualquier idioma en ventana PvP abierta (requiere pista PvP clara)
+	if (not gotTotal or not gotRankPts) and scanCount > 0 then
+		local joined = table.concat(foldedAll, " ", 1, scanCount)
+		local hasPvPClue = string.find(joined, "24750", 1, true)
+			or string.find(joined, "rank", 1, true)
+			or string.find(joined, "rango", 1, true)
+			or string.find(joined, "ranque", 1, true)
+			or string.find(joined, "rang", 1, true)
+			or string.find(joined, "ранг", 1, true)
+			or string.find(joined, "军阶", 1, true)
+		if hasPvPClue then
+			for i = 1, scanCount do
+				local norm = scanNorms[i]
+				local owner = scanOwners[i]
+				local inPvPRoot = owner and (IsDescendantOf(owner, _G.PVPFrame) or IsDescendantOf(owner, _G.HonorFrame) or IsDescendantOf(owner, _G.PVPParentFrame))
+				if inPvPRoot then
+					local aStr, bStr = string.match(norm, "(%d[%d%.,]*)%s*/%s*(%d[%d%.,]*)")
+					local aVal = aStr and NS.ParseNumber(aStr)
+					local bVal = bStr and NS.ParseNumber(bStr)
+					if aVal and bVal and aVal <= bVal then
+						if not gotTotal and bVal >= 2000 and bVal <= 30000 then
+							if db.totalPoints ~= aVal or db.weeklyCap ~= bVal then
+								db.totalPoints = aVal
+								db.weeklyCap = bVal
+								updated = true
+							end
+							gotTotal = true
+							NoteOwner(owner, scanOwnerNames[i])
+						elseif not gotRankPts and bVal >= 200 and bVal < (db.weeklyCap or 8400) then
+							if db.rankCurrent ~= aVal or db.rankMax ~= bVal then
+								db.rankCurrent = aVal
+								db.rankMax = bVal
+								updated = true
+							end
+							gotRankPts = true
+							NoteOwner(owner, scanOwnerNames[i])
+						end
+					end
+				end
+			end
+		end
+	end
+
+	if gotTotal or gotRankPts then
+		db.lastScanAt = (time and time()) or db.lastScanAt or 0
+	end
+
+	return (gotTotal or gotRankPts), updated
+end
+
+-- Escaneo sin closures ni tablas por frame mediante varargs directos de pcall
+local function HandleRegionsPcall(frame, fname, ok, ...)
+	if not ok then return end
+	local n = select("#", ...)
+	for i = 1, n do
+		local region = select(i, ...)
+		local txt = SafeGetText(region)
+		if txt then
+			local norm = NormalizeText(txt)
+			if norm ~= "" then
+				scanCount = scanCount + 1
+				scanNorms[scanCount] = norm
+				scanRaws[scanCount] = txt
+				scanOwners[scanCount] = frame
+				scanOwnerNames[scanCount] = fname
+			end
+		end
+	end
+end
+
+local CollectFrameTree
+
+local function HandleChildrenPcall(ok, ...)
+	if not ok then return end
+	local n = select("#", ...)
+	for i = 1, n do
+		local child = select(i, ...)
+		if SafeIsShown(child) then
+			CollectFrameTree(child)
+		end
+	end
+end
+
+local function CollectFrameRegions(frame)
+	if not frame or seenFrames[frame] then return end
+	seenFrames[frame] = true
+	if NS.frame and IsDescendantOf(frame, NS.frame) then return end
+	if not SafeIsShown(frame) then return end
+
+	if frame.GetRegions then
+		HandleRegionsPcall(frame, SafeGetName(frame), pcall(frame.GetRegions, frame))
+	end
+end
+
+CollectFrameTree = function(root)
+	if not root or (NS.frame and IsDescendantOf(root, NS.frame)) then return end
+	CollectFrameRegions(root)
+	if root.GetChildren then
+		HandleChildrenPcall(pcall(root.GetChildren, root))
+	end
+end
+
+local function CollectKnownPvPRoots()
+	for i = 1, #PVP_ROOT_NAMES do
+		local f = _G[PVP_ROOT_NAMES[i]]
+		if SafeIsShown(f) then
+			CollectFrameTree(f)
+		end
+	end
+	if cachedFrameObj and SafeIsShown(cachedFrameObj) then
+		CollectFrameTree(cachedFrameObj)
+	end
+end
+
+local function EnumerateAllVisibleFrames()
+	if not EnumerateFrames then return end
+	local frame = EnumerateFrames()
+	while frame do
+		if SafeIsShown(frame) and not (NS.frame and IsDescendantOf(frame, NS.frame)) then
+			CollectFrameRegions(frame)
+		end
+		frame = EnumerateFrames(frame)
+	end
+end
+
+function NS:ScanPvPUI(forceFull)
+	local db = self:EnsureDB()
+	local apiChanged = self:TrySyncFromCurrencyAPI()
+
+	ResetScanBuffers()
+	CollectKnownPvPRoots()
+	local hasPoints, changed = ExtractFromStrings(db)
+
+	if hasPoints and not forceFull then
+		ResetScanBuffers()
+		if (changed or apiChanged) and self.RefreshUI then self:RefreshUI() end
+		return true
+	end
+
+	-- Solo usar EnumerateFrames cuando se pide explicitamente o una sola vez mientras la UI PvP este abierta
+	local allowAutoFull = IsPvPFrameShown() and not didAutoFullScanThisOpen
+	if forceFull or (not hasPoints and allowAutoFull) then
+		didAutoFullScanThisOpen = true
+		ResetScanBuffers()
+		EnumerateAllVisibleFrames()
+		local fullPoints, fullChanged = ExtractFromStrings(db)
+		hasPoints = hasPoints or fullPoints
+		changed = changed or fullChanged
+	end
+
+	if db.debug and scanCount > 0 then
+		for i = 1, scanCount do
+			local low = string.lower(FoldLatin(scanNorms[i]))
+			if string.find(low, "rango", 1, true) or string.find(low, "rank", 1, true)
+				or string.find(low, "semana", 1, true) or string.find(low, "weekly", 1, true) then
+				self:Debug(string.format("[%s] %s", tostring(scanOwnerNames[i] or "?"), scanNorms[i]))
+			end
+		end
+	end
+
+	ResetScanBuffers()
+	if (changed or apiChanged or hasPoints) and self.RefreshUI then
+		self:RefreshUI()
+	end
+	return hasPoints or apiChanged
+end
+
+function NS:DumpPvPUI()
+	local db = self:EnsureDB()
+	self.Print("Dump PvP (Monedas / UI):")
+	if db.rankCurrencyID then
+		self.Print(string.format("  CurrencyID cache: %d | Total %d/%d", db.rankCurrencyID, db.totalPoints or 0, db.weeklyCap or 0))
+	end
+
+	ResetScanBuffers()
+	CollectKnownPvPRoots()
+	if scanCount == 0 then
+		EnumerateAllVisibleFrames()
+	end
+
+	self.Print(string.format("Textos visibles analizados (%d):", scanCount))
+	local shown = 0
+	for i = 1, scanCount do
+		local low = string.lower(FoldLatin(scanNorms[i]))
+		if string.find(low, "rango", 1, true) or string.find(low, "rank", 1, true)
+			or string.find(low, "progreso", 1, true) or string.find(low, "progress", 1, true)
+			or string.find(low, "limite", 1, true) or string.find(low, "cap", 1, true)
+			or string.find(low, "%d+%s*/%s*%d+") then
+			shown = shown + 1
+			if shown <= 25 then
+				self.Print(string.format("  [%s] %s", tostring(scanOwnerNames[i] or "?"), scanNorms[i]))
+				if scanRaws[i] and string.find(scanRaws[i], "|", 1, true) then
+					self.Print("    raw: " .. string.gsub(scanRaws[i], "|", "||"))
+				end
+			end
+		end
+	end
+	ResetScanBuffers()
+end
+
+function NS:ScheduleScan(delaySec, includeFollowUp)
+	local d = math.max(0.05, tonumber(delaySec) or 0.15)
+	if pendingDelay == nil or d < pendingDelay then
+		pendingDelay = d
+	end
+	if includeFollowUp then
+		followUpDelay = math.max(followUpDelay or 0, 0.70)
+	end
+	scanFrame:Show()
+end
+
+local eventFrame = CreateFrame("Frame")
+SafeRegisterEvent(eventFrame, "CHAT_MSG_SYSTEM")
+SafeRegisterEvent(eventFrame, "CHAT_MSG_COMBAT_HONOR_GAIN")
+SafeRegisterEvent(eventFrame, "CHAT_MSG_CURRENCY")
+SafeRegisterEvent(eventFrame, "CURRENCY_DISPLAY_UPDATE")
+SafeRegisterEvent(eventFrame, "PLAYER_PVP_KILLS_CHANGED")
+SafeRegisterEvent(eventFrame, "PLAYER_PVP_RANK_CHANGED")
+SafeRegisterEvent(eventFrame, "PVP_RATED_STATS_UPDATE")
+SafeRegisterEvent(eventFrame, "HONOR_XP_UPDATE")
+SafeRegisterEvent(eventFrame, "UPDATE_BATTLEFIELD_SCORE")
+SafeRegisterEvent(eventFrame, "HONOR_CURRENCY_UPDATE")
+SafeRegisterEvent(eventFrame, "QUEST_LOG_UPDATE")
+SafeRegisterEvent(eventFrame, "QUEST_ACCEPTED")
+SafeRegisterEvent(eventFrame, "QUEST_REMOVED")
+SafeRegisterEvent(eventFrame, "QUEST_TURNED_IN")
+
+eventFrame:SetScript("OnEvent", function(_, event, arg1)
+	if event == "CHAT_MSG_SYSTEM" or event == "CHAT_MSG_COMBAT_HONOR_GAIN" or event == "CHAT_MSG_CURRENCY" then
+		if not NS.IsPlain(arg1) or type(arg1) ~= "string" then return end
+		local norm = NormalizeText(arg1)
+		local low = string.lower(FoldLatin(norm))
+		local numStr = string.match(low, "(%d[%d%.,]*)%s*puntos? de rango")
+			or string.match(low, "puntos? de rango[^%d]*x?(%d[%d%.,]*)")
+			or string.match(low, "(%d[%d%.,]*)%s*rank points?")
+			or string.match(low, "rank points?[^%d]*x?(%d[%d%.,]*)")
+			or string.match(low, "(%d[%d%.,]*)%s*pontos? de classificacao")
+			or string.match(low, "(%d[%d%.,]*)%s*pontos? de ranque")
+			or string.match(low, "(%d[%d%.,]*)%s*rangpunkte")
+			or string.match(low, "(%d[%d%.,]*)%s*points? de rang")
+			or string.match(low, "(%d[%d%.,]*)%s*очк[^%d]*ранга")
+			or string.match(norm, "(%d[%d%.,]*)%s*军阶点数")
+			or string.match(norm, "军阶点数[^%d]*(%d[%d%.,]*)")
+		if numStr then
+			local pts = NS.ParseNumber(numStr)
+			if pts and pts > 0 then
+				NS:AddChatPoints(pts)
+				NS:SyncCharacterPvPStats()
+				NS:TrySyncFromCurrencyAPI()
+				if IsPvPFrameShown() then NS:ScheduleScan(0.2, true) end
+			end
+		elseif NS.db and NS.db.debug and (string.find(low, "rango", 1, true) or string.find(low, "rank", 1, true) or string.find(low, "rang", 1, true)) then
+			NS:Debug(event .. ": " .. norm)
+		end
+	elseif event == "CURRENCY_DISPLAY_UPDATE" then
+		NS:TrySyncFromCurrencyAPI()
+		if IsPvPFrameShown() then NS:ScheduleScan(0.2, false) end
+	elseif event == "PLAYER_PVP_KILLS_CHANGED" or event == "PLAYER_PVP_RANK_CHANGED" or event == "PVP_RATED_STATS_UPDATE" or event == "HONOR_XP_UPDATE" or event == "UPDATE_BATTLEFIELD_SCORE" or event == "HONOR_CURRENCY_UPDATE" then
+		NS:SyncCharacterPvPStats()
+		NS:TrySyncFromCurrencyAPI()
+		if IsPvPFrameShown() then NS:ScheduleScan(0.2, true) end
+	elseif event == "QUEST_TURNED_IN" then
+		local qid = NS.IsPlain(arg1) and tonumber(arg1) or nil
+		if qid and qid > 0 then
+			local db = NS:EnsureDB()
+			local matchedTitle = db.knownWeeklyQuests[qid]
+			if not matchedTitle then
+				for i = 1, #(db.activeWeeklyList or {}) do
+					local q = db.activeWeeklyList[i]
+					if q.id == qid then
+						matchedTitle = q.title
+						break
+					end
+				end
+			end
+			if matchedTitle then
+				NS:RecordWeeklyQuestTurnIn(qid, matchedTitle)
+			else
+				NS.lastTurnedInQuest = { id = qid, at = (GetTime and GetTime()) or 0 }
+			end
+		end
+		NS:ScanWeeklyPvPQuests()
+		NS:TrySyncFromCurrencyAPI()
+		if IsPvPFrameShown() then NS:ScheduleScan(0.3, true) end
+	elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_ACCEPTED" or event == "QUEST_REMOVED" then
+		NS:ScanWeeklyPvPQuests()
+	end
+end)
+
+function NS:InitScanner()
+	if self.scannerInitialized then return end
+	self.scannerInitialized = true
+
+	self:SyncCharacterPvPStats()
+	self:TrySyncFromCurrencyAPI()
+	self:ScanWeeklyPvPQuests()
+	HookKnownPvPRoots()
+
+	if type(_G.TogglePVPFrame) == "function" then
+		hooksecurefunc("TogglePVPFrame", function() NS:ScheduleScan(0.15, true) end)
+	end
+	if type(_G.ToggleCharacter) == "function" then
+		hooksecurefunc("ToggleCharacter", function() NS:ScheduleScan(0.20, true) end)
+	end
+	if type(_G.PVEFrame_ToggleFrame) == "function" then
+		hooksecurefunc("PVEFrame_ToggleFrame", function() NS:ScheduleScan(0.20, true) end)
+	end
+	if type(_G.CharacterFrameTab_OnClick) == "function" then
+		hooksecurefunc("CharacterFrameTab_OnClick", function() NS:ScheduleScan(0.15, true) end)
+	end
+	if type(_G.PanelTemplates_SetTab) == "function" then
+		hooksecurefunc("PanelTemplates_SetTab", function(f)
+			if f == _G.CharacterFrame or f == _G.PVPFrame or f == _G.PVPParentFrame then
+				NS:ScheduleScan(0.15, true)
+			end
+		end)
+	end
+
+	-- OnUpdate solo corre mientras hay un escaneo pendiente; en reposo se oculta (0 CPU / 0 B/s)
+	scanFrame:SetScript("OnUpdate", function(_, elapsed)
+		if pendingDelay ~= nil then
+			pendingDelay = pendingDelay - elapsed
+			if pendingDelay <= 0 then
+				pendingDelay = nil
+				HookKnownPvPRoots()
+				NS:SyncCharacterPvPStats()
+				NS:ScanWeeklyPvPQuests()
+				NS:ScanPvPUI(false)
+			end
+		end
+		if followUpDelay ~= nil then
+			followUpDelay = followUpDelay - elapsed
+			if followUpDelay <= 0 then
+				followUpDelay = nil
+				HookKnownPvPRoots()
+				NS:SyncCharacterPvPStats()
+				NS:ScanPvPUI(false)
+			end
+		end
+		if pendingDelay == nil and followUpDelay == nil then
+			scanFrame:Hide()
+		end
+	end)
+end

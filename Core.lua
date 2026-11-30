@@ -1,0 +1,919 @@
+-- WarlordRank / Core.lua
+-- Author: Deathztalker (John Matias Ortiz Peñailillo) | BattleTag: Deathztalker#1444 | Character: Augustø Pynøchet
+-- Copyright (c) 2026 John Matias Ortiz Peñailillo (MIT License)
+local ADDON_NAME = "WarlordRank"
+local NS = _G[ADDON_NAME] or {}
+_G[ADDON_NAME] = NS
+
+NS.NAME = ADDON_NAME
+NS.VERSION = "4.1.0"
+NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
+NS.BATTLETAG = "Deathztalker#1444"
+NS.CHARACTER_CREDIT = "Augustø Pynøchet"
+NS.GITHUB_URL = "https://github.com/deathztalker/WarlordRank"
+
+local cachedTheme = nil
+local dbInitialized = false
+local cachedWeekly = nil
+local cachedWeeklyKey = nil
+local weeklyDirty = true
+local dayKeyPruned = nil
+
+-- Reglas de negocio WoW Forever
+NS.R14_TARGET = 24750
+NS.PTS_NORMAL_WIN = 100
+NS.PTS_NORMAL_LOSS = 25
+NS.PTS_BONUS_WIN = 150
+NS.PTS_BONUS_LOSS = 35
+NS.QUEST_PTS = 500
+NS.MAX_HISTORY = 500
+NS.MAX_QUEUE_SAMPLES = 200
+
+-- Epoca del reset semanal de WoW Forever (martes 08:00 UTC)
+local WEEKLY_RESET_EPOCH = 1793692800
+local WEEK_SEC = 7 * 86400
+
+-- Paletas visuales por clase (compatibles con todas las clases)
+local CLASS_PALETTES = {
+	SHAMAN      = { r = 0.00, g = 0.52, b = 0.92, glow = { 0.25, 0.78, 1.00 }, hdr = { 0.03, 0.09, 0.18 } },
+	WARRIOR     = { r = 0.78, g = 0.61, b = 0.43, glow = { 0.94, 0.76, 0.54 }, hdr = { 0.14, 0.10, 0.06 } },
+	PALADIN     = { r = 0.96, g = 0.55, b = 0.73, glow = { 1.00, 0.72, 0.86 }, hdr = { 0.17, 0.07, 0.12 } },
+	HUNTER      = { r = 0.67, g = 0.83, b = 0.45, glow = { 0.78, 0.95, 0.54 }, hdr = { 0.09, 0.14, 0.05 } },
+	ROGUE       = { r = 1.00, g = 0.88, b = 0.28, glow = { 1.00, 0.96, 0.48 }, hdr = { 0.16, 0.14, 0.04 } },
+	PRIEST      = { r = 0.90, g = 0.93, b = 0.98, glow = { 1.00, 1.00, 1.00 }, hdr = { 0.11, 0.12, 0.15 } },
+	DEATHKNIGHT = { r = 0.82, g = 0.18, b = 0.28, glow = { 0.96, 0.32, 0.40 }, hdr = { 0.16, 0.04, 0.06 } },
+	MAGE        = { r = 0.25, g = 0.78, b = 0.94, glow = { 0.48, 0.90, 1.00 }, hdr = { 0.04, 0.12, 0.17 } },
+	WARLOCK     = { r = 0.58, g = 0.51, b = 0.94, glow = { 0.76, 0.68, 1.00 }, hdr = { 0.10, 0.07, 0.17 } },
+	DRUID       = { r = 1.00, g = 0.52, b = 0.08, glow = { 1.00, 0.68, 0.28 }, hdr = { 0.17, 0.08, 0.03 } },
+}
+
+-- Estadisticas en memoria de sesion
+NS.session = { wins = 0, losses = 0, pts = 0, playSec = 0, streak = 0 }
+NS.lastChatPointsAt = 0
+NS.lastAutoMatchPtsAt = 0
+NS.lastAutoMatchPts = 0
+NS.lastWeeklyTurnInAt = 0
+NS.lastWeeklyTurnInId = nil
+NS.lastTurnedInQuest = nil
+
+-- Defaults persistentes por personaje
+local DEFAULTS = {
+	totalPoints = 0,
+	weeklyCap = 8400,
+	weeklyCapIncrease = 0,
+	rankNumber = 0,
+	rankName = "",
+	rankCurrent = 0,
+	rankMax = 900,
+	rankProgressPct = 0,
+	hkToday = 0,
+	hkYesterday = 0,
+	hkWeek = 0,
+	hkLastWeek = 0,
+	hkLifetime = 0,
+	highestRankNumber = 0,
+	highestRankName = "",
+	language = "auto",
+	autoMode = true,
+	bonusMode = false,
+	useRealStats = true,
+	autoQuests = true,
+	expectedWeeklies = 1,
+	detectedQuests = 0,
+	pendingQuests = 0,
+	weekKey = 0,
+	knownWeeklyQuests = {},
+	weeklyCompleted = {},
+	weeklyChatCompleted = 0,
+	activeWeeklyList = {},
+	autoHours = true,
+	hoursPerDay = 8,
+	manualWinrate = 50,
+	manualQueueMin = 9,
+	manualMatchMin = 14,
+	dailyPlaySec = {},
+	queueSamples = {},
+	docked = true,
+	embedPvP = true,
+	shown = true,
+	collapsed = false,
+	activeTab = "overview",
+	manualOpen = false,
+	debug = false,
+	pos = { point = "CENTER", relPoint = "CENTER", x = 0, y = 0 },
+	cachedPvPFrame = nil,
+	lastScanAt = 0,
+	r14Target = 24750,
+	avIgnored = 0,
+	rankCurrencyID = nil,
+	minimap = { hide = false, angle = 220 },
+	history = {},
+}
+
+-- Tabla de localizacion (poblada dinamicamente por Locale.lua)
+NS.L = NS.L or {}
+
+-- Helpers generales (seguros frente a secret values)
+function NS.IsPlain(v)
+	if v == nil then return true end
+	if issecretvalue and issecretvalue(v) then return false end
+	return true
+end
+
+function NS.StripColors(str)
+	if type(str) ~= "string" then return "" end
+	str = string.gsub(str, "|[cC][nN][^:]+:", "")
+	str = string.gsub(str, "|[cC]%x%x%x%x%x%x%x%x", "")
+	str = string.gsub(str, "|[rR]", "")
+	str = string.gsub(str, "|T.-|t", "")
+	str = string.gsub(str, "|A.-|a", "")
+	str = string.gsub(str, "|K.-|k", "")
+	str = string.gsub(str, "|H.-|h(.-)|h", "%1")
+	return str
+end
+
+function NS.ParseNumber(str)
+	if type(str) == "number" then return str end
+	if type(str) ~= "string" then return nil end
+	local clean = string.gsub(str, "[%s%.,]", "")
+	return tonumber(clean)
+end
+
+function NS.Print(msg)
+	if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
+		local t = NS:GetTheme()
+		local hex = NS.RGBToHex(t.classColor[1], t.classColor[2], t.classColor[3])
+		DEFAULT_CHAT_FRAME:AddMessage("|cff" .. hex .. "[Warlord|r|cffffcc33Rank]|r " .. tostring(msg))
+	end
+end
+
+function NS.Debug(msg)
+	if NS.db and NS.db.debug then
+		NS.Print("|cffaaaaaa[Debug]|r " .. tostring(msg))
+	end
+end
+
+function NS.Clamp(val, minV, maxV)
+	if val < minV then return minV end
+	if val > maxV then return maxV end
+	return val
+end
+
+function NS.RGBToHex(r, g, b)
+	return string.format("%02x%02x%02x",
+		math.floor(NS.Clamp(r or 1, 0, 1) * 255 + 0.5),
+		math.floor(NS.Clamp(g or 1, 0, 1) * 255 + 0.5),
+		math.floor(NS.Clamp(b or 1, 0, 1) * 255 + 0.5))
+end
+
+function NS.FormatMMSS(sec)
+	sec = math.max(0, math.floor((tonumber(sec) or 0) + 0.5))
+	local m = math.floor(sec / 60)
+	local s = sec % 60
+	return string.format("%02d:%02d", m, s)
+end
+
+function NS.FormatHours(h)
+	h = math.max(0, tonumber(h) or 0)
+	if h < 1 and h > 0 then
+		return string.format("%.0fm", h * 60)
+	end
+	return string.format("%.1fh", h)
+end
+
+function NS.FormatDays(d)
+	d = math.max(0, tonumber(d) or 0)
+	return string.format("%.1fd", d)
+end
+
+function NS.FormatResetCountdown(sec)
+	sec = math.max(0, math.floor((tonumber(sec) or 0) + 0.5))
+	local d = math.floor(sec / 86400)
+	local h = math.floor((sec % 86400) / 3600)
+	local m = math.floor((sec % 3600) / 60)
+	if d > 0 then
+		return string.format("%dd %dh", d, h)
+	end
+	return string.format("%dh %dm", h, m)
+end
+
+function NS.FormatNumber(n)
+	n = math.floor((tonumber(n) or 0) + 0.5)
+	if n < 0 then
+		return "-" .. NS.FormatNumber(-n)
+	end
+	local s = tostring(n)
+	local rev = string.reverse(s)
+	rev = string.gsub(rev, "(%d%d%d)", "%1,")
+	s = string.reverse(rev)
+	if string.sub(s, 1, 1) == "," then
+		s = string.sub(s, 2)
+	end
+	return s
+end
+
+function NS.FormatCompact(n)
+	n = math.floor((tonumber(n) or 0) + 0.5)
+	if n >= 1000000 then
+		return string.format("%.1fM", n / 1000000)
+	elseif n >= 10000 then
+		return string.format("%.1fk", n / 1000)
+	end
+	return NS.FormatNumber(n)
+end
+
+-- Paleta dinamica por clase del jugador + acento de faccion (en cache, cero asignaciones por frame)
+function NS:GetTheme()
+	if cachedTheme then
+		return cachedTheme
+	end
+
+	local className, classFile
+	if type(UnitClass) == "function" then
+		className, classFile = UnitClass("player")
+	end
+	local pal = classFile and CLASS_PALETTES[classFile] or nil
+	local r, g, b
+	if pal then
+		r, g, b = pal.r, pal.g, pal.b
+	elseif classFile and _G.RAID_CLASS_COLORS and _G.RAID_CLASS_COLORS[classFile] then
+		local rc = _G.RAID_CLASS_COLORS[classFile]
+		r, g, b = rc.r or 0.85, rc.g or 0.25, rc.b or 0.25
+	else
+		r, g, b = 0.88, 0.22, 0.22
+	end
+
+	local glow = pal and pal.glow or { math.min(1, r + 0.2), math.min(1, g + 0.2), math.min(1, b + 0.2) }
+	local hdr = pal and pal.hdr or { r * 0.16, g * 0.16, b * 0.16 }
+	local border = { math.max(0.18, r * 0.72), math.max(0.18, g * 0.72), math.max(0.18, b * 0.72) }
+
+	local faction = UnitFactionGroup and UnitFactionGroup("player")
+	local isAlliance = (faction == "Alliance")
+
+	local theme = {
+		classFile = classFile or "WARRIOR",
+		className = className or (classFile or "PvP"),
+		classColor = { r, g, b },
+		classHex = NS.RGBToHex(r, g, b),
+		accent = { r, g, b },
+		glow = glow,
+		border = border,
+		header = hdr,
+		faction = isAlliance and "Alliance" or "Horde",
+		factionColor = isAlliance and { 0.22, 0.56, 0.96 } or { 0.88, 0.18, 0.18 },
+		crest = isAlliance and "Interface\\PVPFrame\\PVP-Currency-Alliance" or "Interface\\PVPFrame\\PVP-Currency-Horde",
+		crestFallback = isAlliance and "Interface\\Icons\\INV_BannerPVP_02" or "Interface\\Icons\\INV_BannerPVP_01",
+	}
+
+	if classFile then
+		cachedTheme = theme
+	end
+	return theme
+end
+
+function NS:GetFactionTheme()
+	return self:GetTheme()
+end
+
+function NS:GetRankIconPath(rankNum)
+	rankNum = tonumber(rankNum) or 0
+	if rankNum >= 1 and rankNum <= 15 then
+		return string.format("Interface\\PvPRankBadges\\PvPRank%02d", rankNum)
+	end
+	return nil
+end
+
+-- Reloj semanal: prioriza reloj oficial del servidor si existe, con respaldo martes 08:00 UTC
+function NS:GetWeeklyResetInfo()
+	local now = (time and time()) or WEEKLY_RESET_EPOCH
+	local srvSec = nil
+	if _G.C_DateAndTime and type(_G.C_DateAndTime.GetSecondsUntilWeeklyReset) == "function" then
+		local ok, sec = pcall(_G.C_DateAndTime.GetSecondsUntilWeeklyReset)
+		if ok and self.IsPlain(sec) and type(sec) == "number" and sec >= 0 and sec <= WEEK_SEC + 3600 then
+			srvSec = sec
+		end
+	end
+	if srvSec then
+		local weekKey = math.floor(((now + srvSec) - WEEKLY_RESET_EPOCH + 3600) / WEEK_SEC)
+		return weekKey, srvSec
+	end
+	local weekKey = math.floor((now - WEEKLY_RESET_EPOCH) / WEEK_SEC)
+	local nextReset = WEEKLY_RESET_EPOCH + (weekKey + 1) * WEEK_SEC
+	local secUntil = math.max(0, nextReset - now)
+	return weekKey, secUntil
+end
+
+function NS:MarkWeeklyDirty()
+	weeklyDirty = true
+end
+
+function NS:CheckWeeklyRollover()
+	local db = self:EnsureDB()
+	local wk = self:GetWeeklyResetInfo()
+	if (db.weekKey or 0) ~= wk then
+		if (db.weekKey or 0) > 0 then
+			self:Debug("Nuevo ciclo semanal detectado (" .. tostring(wk) .. "): reiniciando semanales completadas.")
+		end
+		db.weekKey = wk
+		db.weeklyCompleted = {}
+		db.weeklyChatCompleted = 0
+		db.activeWeeklyList = {}
+		self:MarkWeeklyDirty()
+	end
+end
+
+local function CopyDefaults(src, dst)
+	for k, v in pairs(src) do
+		if type(v) == "table" then
+			if type(dst[k]) ~= "table" then
+				dst[k] = {}
+			end
+			CopyDefaults(v, dst[k])
+		elseif dst[k] == nil then
+			dst[k] = v
+		end
+	end
+end
+
+function NS:EnsureDB()
+	if self.db and self.db == _G.WarlordRankDB and dbInitialized then
+		return self.db
+	end
+	if type(_G.WarlordRankDB) ~= "table" then
+		_G.WarlordRankDB = {}
+	end
+	CopyDefaults(DEFAULTS, _G.WarlordRankDB)
+	self.db = _G.WarlordRankDB
+	dbInitialized = true
+	return self.db
+end
+
+local function IsAVName(mapName)
+	if type(mapName) ~= "string" then return false end
+	local low = string.lower(mapName)
+	return string.find(low, "alterac", 1, true) ~= nil
+		or string.find(low, "альтерак", 1, true) ~= nil
+		or string.find(mapName, "奥特兰克", 1, true) ~= nil
+end
+
+function NS:AddQueueSample(sec, mapName)
+	sec = tonumber(sec)
+	if not sec or sec <= 0 or sec > 7200 then return end
+	if IsAVName(mapName) then return end
+	local db = self:EnsureDB()
+	table.insert(db.queueSamples, math.floor(sec + 0.5))
+	while #db.queueSamples > self.MAX_QUEUE_SAMPLES do
+		table.remove(db.queueSamples, 1)
+	end
+	self:Debug(string.format("Muestra de cola guardada: %s (%s)", self.FormatMMSS(sec), tostring(mapName or "?")))
+	if self.RefreshUI then self:RefreshUI() end
+end
+
+function NS:AddActivePlayTime(sec)
+	sec = tonumber(sec) or 0
+	if sec <= 0 then return end
+	local db = self:EnsureDB()
+	local dayKey = (date and date("%Y-%m-%d")) or "today"
+	local isNewDay = (db.dailyPlaySec[dayKey] == nil)
+	db.dailyPlaySec[dayKey] = (db.dailyPlaySec[dayKey] or 0) + sec
+	self.session.playSec = (self.session.playSec or 0) + sec
+
+	if isNewDay or dayKeyPruned ~= dayKey then
+		dayKeyPruned = dayKey
+		local keys = {}
+		for k in pairs(db.dailyPlaySec) do table.insert(keys, k) end
+		if #keys > 30 then
+			table.sort(keys)
+			for i = 1, (#keys - 30) do
+				db.dailyPlaySec[keys[i]] = nil
+			end
+		end
+	end
+end
+
+function NS:AutoDetectBonusFromPoints(pts)
+	local db = self:EnsureDB()
+	if not db.autoMode then return end
+	if pts == self.PTS_BONUS_WIN or pts == self.PTS_BONUS_LOSS then
+		if not db.bonusMode then
+			db.bonusMode = true
+			self:Debug("Modo Bono Semanal (150/35) detectado automáticamente: +" .. pts)
+		end
+	elseif pts == self.PTS_NORMAL_WIN or pts == self.PTS_NORMAL_LOSS then
+		if db.bonusMode then
+			db.bonusMode = false
+			self:Debug("Modo Normal (100/25) detectado automáticamente: +" .. pts)
+		end
+	end
+end
+
+-- Registra entrega de una mision PvP semanal y la aprende en knownWeeklyQuests
+function NS:RecordWeeklyQuestTurnIn(questID, title)
+	self:CheckWeeklyRollover()
+	local db = self:EnsureDB()
+	local now = (GetTime and GetTime()) or 0
+
+	if questID and questID > 0 then
+		local qTitle = (type(title) == "string" and title ~= "" and title) or db.knownWeeklyQuests[questID] or ("Semanal #" .. tostring(questID))
+		db.knownWeeklyQuests[questID] = qTitle
+		if not db.weeklyCompleted[questID] then
+			db.weeklyCompleted[questID] = { title = qTitle, at = (time and time()) or 0 }
+			self:Debug("Semanal completada y aprendida: [" .. tostring(questID) .. "] " .. qTitle)
+		end
+		self.lastWeeklyTurnInId = questID
+	else
+		db.weeklyChatCompleted = (db.weeklyChatCompleted or 0) + 1
+	end
+	self.lastWeeklyTurnInAt = now
+	self:MarkWeeklyDirty()
+	if self.RefreshUI then self:RefreshUI() end
+end
+
+-- Detecta recompensas +500 pts por chat (mision Field of Honor) sin duplicar
+function NS:RecordWeeklyChatReward(pts)
+	if tonumber(pts) ~= self.QUEST_PTS then return end
+	self:CheckWeeklyRollover()
+	local db = self:EnsureDB()
+	local now = (GetTime and GetTime()) or 0
+
+	if (now - (self.lastWeeklyTurnInAt or 0)) <= 5 then
+		-- Ya registrada por QUEST_TURNED_IN hace instantes
+		return
+	end
+
+	if self.lastTurnedInQuest and (now - (self.lastTurnedInQuest.at or 0)) <= 4 and (self.lastTurnedInQuest.id or 0) > 0 then
+		local qid = self.lastTurnedInQuest.id
+		local title = db.knownWeeklyQuests[qid] or self.lastTurnedInQuest.title or ("Semanal #" .. tostring(qid))
+		self:RecordWeeklyQuestTurnIn(qid, title)
+		return
+	end
+
+	db.weeklyChatCompleted = (db.weeklyChatCompleted or 0) + 1
+	self:MarkWeeklyDirty()
+	self:Debug("Recompensa +500p detectada por chat -> semanal completada (" .. db.weeklyChatCompleted .. ")")
+	if self.RefreshUI then self:RefreshUI() end
+end
+
+-- Resumen automatico del estado semanal (en cache, invalidado via MarkWeeklyDirty)
+function NS:GetWeeklySummary()
+	self:CheckWeeklyRollover()
+	local db = self:EnsureDB()
+	local weekKey, secUntilReset = self:GetWeeklyResetInfo()
+
+	if not weeklyDirty and cachedWeekly and cachedWeeklyKey == weekKey then
+		cachedWeekly.secUntilReset = secUntilReset
+		return cachedWeekly
+	end
+
+	local completedList = {}
+	local completedSet = {}
+	local completedByID = 0
+	for qid, info in pairs(db.weeklyCompleted or {}) do
+		completedByID = completedByID + 1
+		completedSet[qid] = true
+		table.insert(completedList, { id = qid, title = (type(info) == "table" and info.title) or db.knownWeeklyQuests[qid] or ("#" .. tostring(qid)) })
+	end
+	local completed = math.max(completedByID, db.weeklyChatCompleted or 0)
+
+	local activeList = db.activeWeeklyList or {}
+	local activeSet = {}
+	local ready, inProgress = 0, 0
+	for i = 1, #activeList do
+		local q = activeList[i]
+		if q.id then activeSet[q.id] = true end
+		if q.ready then
+			ready = ready + 1
+		else
+			inProgress = inProgress + 1
+		end
+	end
+
+	local unpickedTitles = {}
+	local knownCount = 0
+	for qid, title in pairs(db.knownWeeklyQuests or {}) do
+		knownCount = knownCount + 1
+		if not completedSet[qid] and not activeSet[qid] then
+			table.insert(unpickedTitles, title)
+		end
+	end
+
+	local target = math.max(tonumber(db.expectedWeeklies) or 1, knownCount, completed + ready + inProgress)
+	local unpicked = math.max(0, target - (completed + ready + inProgress))
+	local totalPending = self.Clamp(ready + inProgress + unpicked, 0, 10)
+
+	cachedWeekly = {
+		completed = completed,
+		ready = ready,
+		inProgress = inProgress,
+		unpicked = unpicked,
+		totalPending = totalPending,
+		target = target,
+		activeList = activeList,
+		completedList = completedList,
+		unpickedTitles = unpickedTitles,
+		secUntilReset = secUntilReset,
+	}
+	cachedWeeklyKey = weekKey
+	weeklyDirty = false
+	return cachedWeekly
+end
+
+function NS:AddChatPoints(pts)
+	pts = tonumber(pts)
+	if not pts or pts <= 0 then return end
+	local db = self:EnsureDB()
+	local now = (GetTime and GetTime()) or 0
+
+	self:AutoDetectBonusFromPoints(pts)
+	if pts == self.QUEST_PTS then
+		self:RecordWeeklyChatReward(pts)
+	end
+
+	local delta = pts
+	if (now - (self.lastAutoMatchPtsAt or 0)) <= 4 and (self.lastAutoMatchPts or 0) > 0 then
+		delta = pts - self.lastAutoMatchPts
+		self.lastAutoMatchPtsAt = 0
+		self.lastAutoMatchPts = 0
+	end
+
+	if delta ~= 0 then
+		db.totalPoints = math.max(0, (db.totalPoints or 0) + delta)
+		db.rankCurrent = math.max(0, (db.rankCurrent or 0) + delta)
+		if (db.rankMax or 0) > 0 and db.rankCurrent >= db.rankMax then
+			db.rankCurrent = db.rankCurrent % db.rankMax
+			if self.ScheduleScan then self:ScheduleScan(0.5) end
+		end
+		self.session.pts = math.max(0, (self.session.pts or 0) + delta)
+	end
+
+	self.lastChatPointsAt = now
+	self:Debug(string.format("Puntos por chat +%d (delta %d -> Total: %d)", pts, delta, db.totalPoints))
+	if self.RefreshUI then self:RefreshUI() end
+end
+
+function NS:RecordMatch(mapName, isWin, queueSec, matchSec, customTime)
+	local db = self:EnsureDB()
+	local now = (GetTime and GetTime()) or 0
+	local ptsWin = db.bonusMode and self.PTS_BONUS_WIN or self.PTS_NORMAL_WIN
+	local ptsLoss = db.bonusMode and self.PTS_BONUS_LOSS or self.PTS_NORMAL_LOSS
+	local pts = isWin and ptsWin or ptsLoss
+
+	local entry = {
+		time = customTime or (time and time()) or 0,
+		map = mapName or self.L.UNKNOWN_MAP,
+		win = isWin and true or false,
+		queueSec = math.max(0, tonumber(queueSec) or 0),
+		matchSec = math.max(0, tonumber(matchSec) or 0),
+		pts = pts,
+		bonus = db.bonusMode and true or false,
+	}
+	table.insert(db.history, entry)
+	while #db.history > self.MAX_HISTORY do
+		table.remove(db.history, 1)
+	end
+
+	if isWin then
+		self.session.wins = self.session.wins + 1
+		self.session.streak = (self.session.streak or 0) > 0 and (self.session.streak + 1) or 1
+	else
+		self.session.losses = self.session.losses + 1
+		self.session.streak = (self.session.streak or 0) < 0 and (self.session.streak - 1) or -1
+	end
+
+	if (now - (self.lastChatPointsAt or 0)) > 3 then
+		db.totalPoints = math.max(0, (db.totalPoints or 0) + pts)
+		db.rankCurrent = math.max(0, (db.rankCurrent or 0) + pts)
+		if (db.rankMax or 0) > 0 and db.rankCurrent >= db.rankMax then
+			db.rankCurrent = db.rankCurrent % db.rankMax
+			if self.ScheduleScan then self:ScheduleScan(0.5) end
+		end
+		self.session.pts = (self.session.pts or 0) + pts
+		self.lastAutoMatchPtsAt = now
+		self.lastAutoMatchPts = pts
+	end
+
+	if self.RefreshUI then self:RefreshUI() end
+	return entry
+end
+
+function NS:RestoreAutoMode()
+	local db = self:EnsureDB()
+	db.useRealStats = true
+	db.autoMode = true
+	db.autoQuests = true
+	db.autoHours = true
+	if self.SyncCharacterPvPStats then self:SyncCharacterPvPStats() end
+	if self.ScanWeeklyPvPQuests then self:ScanWeeklyPvPQuests() end
+	if self.RefreshUI then self:RefreshUI() end
+end
+
+function NS:ComputeStats()
+	local db = self:EnsureDB()
+	local history = db.history or {}
+	local qSamples = db.queueSamples or {}
+	local weekly = self:GetWeeklySummary()
+
+	local totalMatches = #history
+	local wins, losses = 0, 0
+	local qSum, qCount = 0, 0
+	local mSum, mCount = 0, 0
+	local byMap = {}
+
+	for i = 1, totalMatches do
+		local h = history[i]
+		if type(h) == "table" then
+			local mName = h.map or self.L.UNKNOWN_MAP
+			local mStat = byMap[mName]
+			if not mStat then
+				mStat = { wins = 0, losses = 0, total = 0, matchSum = 0, matchCnt = 0 }
+				byMap[mName] = mStat
+			end
+			mStat.total = mStat.total + 1
+
+			if h.win then
+				wins = wins + 1
+				mStat.wins = mStat.wins + 1
+			else
+				losses = losses + 1
+				mStat.losses = mStat.losses + 1
+			end
+			if type(h.queueSec) == "number" and h.queueSec > 0 then
+				qSum = qSum + h.queueSec
+				qCount = qCount + 1
+			end
+			if type(h.matchSec) == "number" and h.matchSec > 0 then
+				mSum = mSum + h.matchSec
+				mCount = mCount + 1
+				mStat.matchSum = mStat.matchSum + h.matchSec
+				mStat.matchCnt = mStat.matchCnt + 1
+			end
+		end
+	end
+
+	for _, ms in pairs(byMap) do
+		ms.avgMatchSec = (ms.matchCnt > 0) and (ms.matchSum / ms.matchCnt) or 0
+	end
+
+	local qsSum, qsCount = 0, #qSamples
+	for i = 1, qsCount do qsSum = qsSum + (tonumber(qSamples[i]) or 0) end
+
+	local realWR = (totalMatches > 0) and (wins / totalMatches) or nil
+	local realQueueMin = (qsCount > 0) and ((qsSum / qsCount) / 60) or ((qCount > 0) and ((qSum / qCount) / 60) or nil)
+	local realMatchMin = (mCount > 0) and ((mSum / mCount) / 60) or nil
+
+	local totalPlaySec, activeDays = 0, 0
+	for _, sec in pairs(db.dailyPlaySec or {}) do
+		if type(sec) == "number" and sec > 0 then
+			totalPlaySec = totalPlaySec + sec
+			activeDays = activeDays + 1
+		end
+	end
+	local realHoursPerDay = (activeDays > 0) and self.Clamp((totalPlaySec / activeDays) / 3600, 0.5, 18) or nil
+	local usingAutoHours = (db.autoHours and totalPlaySec >= 1800 and realHoursPerDay ~= nil)
+	local hoursPerDay = usingAutoHours and realHoursPerDay or math.max(0.5, tonumber(db.hoursPerDay) or 8)
+
+	local wrFrac = self.Clamp((db.manualWinrate or 50) / 100, 0, 1)
+	local queueMin = math.max(0, tonumber(db.manualQueueMin) or 9)
+	local matchMin = math.max(0.5, tonumber(db.manualMatchMin) or 14)
+
+	local hasRealWR, hasRealQueue, hasRealMatch = false, false, false
+	if db.useRealStats then
+		if realWR ~= nil then wrFrac = realWR; hasRealWR = true end
+		if realQueueMin ~= nil then queueMin = realQueueMin; hasRealQueue = true end
+		if realMatchMin ~= nil then matchMin = realMatchMin; hasRealMatch = true end
+	end
+
+	local ptsWin = db.bonusMode and self.PTS_BONUS_WIN or self.PTS_NORMAL_WIN
+	local ptsLoss = db.bonusMode and self.PTS_BONUS_LOSS or self.PTS_NORMAL_LOSS
+	local avgPts = (wrFrac * ptsWin) + ((1 - wrFrac) * ptsLoss)
+
+	local cycleMin = queueMin + matchMin
+	local ptsPerHour = (cycleMin > 0) and (avgPts * (60 / cycleMin)) or 0
+	local sesSec = self.session and self.session.playSec or 0
+	local sessionPtsPerHour = (sesSec >= 120) and ((self.session.pts or 0) * 3600 / sesSec) or nil
+
+	local effectiveQuests = db.autoQuests and weekly.totalPending or self.Clamp(tonumber(db.pendingQuests) or 0, 0, 10)
+	local questBonus = effectiveQuests * self.QUEST_PTS
+
+	local function calcGoal(rawRemaining, subtractQuests)
+		local raw = math.max(0, rawRemaining)
+		local net = subtractQuests and math.max(0, raw - questBonus) or raw
+		local bgs = (net > 0 and avgPts > 0) and math.ceil(net / avgPts) or 0
+		local hours = (bgs > 0 and cycleMin > 0) and ((bgs * cycleMin) / 60) or 0
+		local days = (hours > 0 and hoursPerDay > 0) and (hours / hoursPerDay) or 0
+		return { raw = raw, net = net, bgs = bgs, hours = hours, days = days }
+	end
+
+	local rankCur = math.max(0, tonumber(db.rankCurrent) or 0)
+	local rankMax = math.max(1, tonumber(db.rankMax) or 900)
+	local totalPts = math.max(0, tonumber(db.totalPoints) or 0)
+	local weeklyCap = math.max(1, tonumber(db.weeklyCap) or 8400)
+	local r14Target = math.max(1, tonumber(db.r14Target) or self.R14_TARGET)
+	local isCapped = (totalPts >= weeklyCap)
+	local isR14 = (totalPts >= r14Target)
+	local capInc = math.max(0, tonumber(db.weeklyCapIncrease) or 0)
+	local weeksToR14Cap = (capInc > 0 and r14Target > weeklyCap) and math.ceil((r14Target - weeklyCap) / capInc) or nil
+
+	local dataQuality = "init"
+	if hasRealWR then dataQuality = "live"
+	elseif hasRealQueue or (db.rankNumber or 0) > 0 or totalPts > 0 then dataQuality = "partial" end
+
+	return {
+		wins = wins, losses = losses, totalMatches = totalMatches, queueSamples = qsCount,
+		byMap = byMap, realWR = realWR, realQueueMin = realQueueMin, realMatchMin = realMatchMin,
+		hasRealWR = hasRealWR, hasRealQueue = hasRealQueue, hasRealMatch = hasRealMatch,
+		usingAutoHours = usingAutoHours, totalPlaySec = totalPlaySec, activeDays = activeDays,
+		dataQuality = dataQuality, weekly = weekly,
+		wrPct = wrFrac * 100, queueMin = queueMin, matchMin = matchMin, cycleMin = cycleMin,
+		ptsWin = ptsWin, ptsLoss = ptsLoss, avgPts = avgPts, ptsPerHour = ptsPerHour,
+		sessionPtsPerHour = sessionPtsPerHour, hoursPerDay = hoursPerDay,
+		sessionStreak = self.session and self.session.streak or 0,
+		effectiveQuests = effectiveQuests, questBonus = questBonus,
+		rankCur = rankCur, rankMax = rankMax, totalPts = totalPts, weeklyCap = weeklyCap, r14Target = r14Target,
+		isCapped = isCapped, isR14 = isR14, capInc = capInc, weeksToR14Cap = weeksToR14Cap,
+		hkToday = math.max(0, tonumber(db.hkToday) or 0),
+		hkYesterday = math.max(0, tonumber(db.hkYesterday) or 0),
+		hkWeek = math.max(0, tonumber(db.hkWeek) or 0),
+		hkLastWeek = math.max(0, tonumber(db.hkLastWeek) or 0),
+		hkLifetime = math.max(0, tonumber(db.hkLifetime) or 0),
+		highestRankNumber = math.max(0, tonumber(db.highestRankNumber) or 0),
+		highestRankName = type(db.highestRankName) == "string" and db.highestRankName or "",
+		avIgnored = math.max(0, tonumber(db.avIgnored) or 0),
+		nextRank = calcGoal(rankMax - rankCur, false),
+		cap = calcGoal(weeklyCap - totalPts, true),
+		r14 = calcGoal(r14Target - totalPts, true),
+	}
+end
+
+function NS:ShareSummary(channel)
+	local db = self:EnsureDB()
+	local L = self.L
+	local st = self:ComputeStats()
+	local rankTag = (db.rankNumber or 0) > 0 and string.format("R%d %s (%d/%d)", db.rankNumber, db.rankName or "", st.rankCur, st.rankMax) or "PvP"
+	local msg = string.format(L.SHARE_FMT or "[WarlordRank] %s | Total: %d/%d | R14: %.1f%% (%d BGs) | WR: %.0f%% | HK: %s (%d)",
+		rankTag, st.totalPts, st.weeklyCap, st.totalPts * 100 / st.r14Target, st.r14.bgs, st.wrPct, NS.FormatNumber(st.hkLifetime), st.hkToday)
+	local ch = string.lower(tostring(channel or ""))
+	if type(SendChatMessage) == "function" and (ch == "bg" or ch == "party" or ch == "raid" or ch == "guild" or ch == "say") then
+		local targetCh = (ch == "bg" and "INSTANCE_CHAT") or string.upper(ch)
+		pcall(SendChatMessage, msg, targetCh)
+	else
+		self.Print(msg)
+	end
+end
+
+-- Slash commands: /wr, /r14, /warlord
+SLASH_WARLORDRANK1 = "/wr"
+SLASH_WARLORDRANK2 = "/r14"
+SLASH_WARLORDRANK3 = "/warlord"
+SlashCmdList["WARLORDRANK"] = function(msg)
+	local raw = tostring(msg or "")
+	raw = string.gsub(raw, "^%s+", "")
+	raw = string.gsub(raw, "%s+$", "")
+	local cmd, rest = string.match(raw, "^(%S+)%s*(.*)$")
+	cmd = cmd and string.lower(cmd) or ""
+
+	local db = NS:EnsureDB()
+	local L = NS.L
+
+	if cmd == "" or cmd == "toggle" then
+		if NS.ToggleUI then NS:ToggleUI() end
+	elseif cmd == "auto" then
+		NS:RestoreAutoMode()
+		NS.Print(L.AUTO_OK)
+	elseif cmd == "weekly" then
+		if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
+		local w = NS:GetWeeklySummary()
+		NS.Print(string.format(L.WEEKLY_CMD_FMT,
+			w.completed, w.ready, w.inProgress, w.unpicked, w.target, NS.FormatResetCountdown(w.secUntilReset)))
+	elseif cmd == "about" or cmd == "credits" or cmd == "creditos" then
+		NS.Print(string.format(L.ABOUT_FMT, NS.VERSION, NS.AUTHOR, NS.BATTLETAG, NS.CHARACTER_CREDIT, NS.GITHUB_URL))
+	elseif cmd == "lang" or cmd == "idioma" or cmd == "language" then
+		if rest and rest ~= "" and NS.NormalizeLangPref and NS.ApplyLocale then
+			local norm = NS:NormalizeLangPref(rest)
+			local rawLow = string.lower(rest)
+			if norm == "auto" and rawLow ~= "auto" then
+				NS.Print(L.LANG_USAGE)
+			else
+				db.language = norm
+				NS:ApplyLocale(db.language)
+				if NS.ApplyLocalizedLabels then NS:ApplyLocalizedLabels() end
+				if NS.RefreshUI then NS:RefreshUI() end
+				NS.Print(string.format(NS.L.LANG_SET_OK, NS.GetLanguageDisplayName and NS:GetLanguageDisplayName(db.language) or db.language))
+			end
+		else
+			NS.Print(L.LANG_USAGE)
+		end
+	elseif cmd == "show" then
+		db.shown = true
+		if db.docked and not (NS.HasVisiblePvPAnchor and NS:HasVisiblePvPAnchor()) then
+			db.docked = false
+			NS.Print(L.DOCK_OFF)
+		end
+		if NS.UpdateDockLayout then NS:UpdateDockLayout() end
+		if NS.RefreshUI then NS:RefreshUI() end
+	elseif cmd == "hide" then
+		db.shown = false
+		if NS.UpdateDockLayout then NS:UpdateDockLayout() end
+	elseif cmd == "dock" then
+		db.docked = true
+		db.shown = true
+		if NS.UpdateDockLayout then NS:UpdateDockLayout() end
+		if NS.RefreshUI then NS:RefreshUI() end
+		NS.Print(L.DOCK_ON)
+	elseif cmd == "float" then
+		db.docked = false
+		db.shown = true
+		if NS.UpdateDockLayout then NS:UpdateDockLayout() end
+		if NS.RefreshUI then NS:RefreshUI() end
+		NS.Print(L.DOCK_OFF)
+	elseif cmd == "scan" then
+		if NS.SyncCharacterPvPStats then NS:SyncCharacterPvPStats() end
+		if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
+		if NS.ScanPvPUI then
+			local found = NS:ScanPvPUI(true)
+			if found then
+				NS.Print(string.format("%s R%d (%d/%d), Total %d/%d (+%d cap)", L.SCAN_OK, db.rankNumber or 0, db.rankCurrent or 0, db.rankMax or 0, db.totalPoints or 0, db.weeklyCap or 0, db.weeklyCapIncrease or 0))
+			else
+				NS.Print(L.SCAN_NONE)
+			end
+		end
+	elseif cmd == "dump" then
+		if NS.DumpPvPUI then NS:DumpPvPUI() end
+	elseif cmd == "minimap" then
+		db.minimap.hide = not db.minimap.hide
+		if NS.UpdateMinimapButton then NS:UpdateMinimapButton() end
+		if NS.RefreshUI then NS:RefreshUI() end
+		NS.Print(db.minimap.hide and L.MINIMAP_HIDDEN or L.MINIMAP_SHOWN)
+	elseif cmd == "embed" then
+		db.embedPvP = not (db.embedPvP ~= false)
+		if NS.RefreshPvPEmbed then NS:RefreshPvPEmbed() end
+		if NS.RefreshUI then NS:RefreshUI() end
+		NS.Print(db.embedPvP and L.EMBED_ON or L.EMBED_OFF)
+	elseif cmd == "status" then
+		if NS.SyncCharacterPvPStats then NS:SyncCharacterPvPStats() end
+		local st = NS:ComputeStats()
+		local w = st.weekly
+		local rankStr = (db.rankNumber or 0) > 0 and string.format("R%d %s (%d/%d)", db.rankNumber, db.rankName or "", st.rankCur, st.rankMax) or L.NO_RANK_TAG
+		local syncAge = (db.lastScanAt or 0) > 0 and string.format("%ds", math.max(0, ((time and time()) or 0) - db.lastScanAt)) or L.NEVER_TAG
+		NS.Print(string.format(L.STATUS_LINE1_FMT, rankStr, st.totalPts, st.weeklyCap, st.totalPts * 100 / st.r14Target, NS.FormatNumber(st.hkLifetime), st.hkToday, NS.FormatResetCountdown(w.secUntilReset)))
+		NS.Print(string.format(L.STATUS_LINE2_FMT, st.wrPct, st.totalMatches, st.queueMin, st.matchMin, st.ptsPerHour, w.completed, w.target, st.effectiveQuests, syncAge))
+	elseif cmd == "share" then
+		NS:ShareSummary(rest)
+	elseif cmd == "debug" then
+		db.debug = not db.debug
+		NS.Print(db.debug and L.DEBUG_ON or L.DEBUG_OFF)
+	elseif cmd == "reset" then
+		db.history = {}
+		db.queueSamples = {}
+		db.dailyPlaySec = {}
+		db.avIgnored = 0
+		NS.session = { wins = 0, losses = 0, pts = 0, playSec = 0, streak = 0 }
+		if NS.RefreshUI then NS:RefreshUI() end
+		NS.Print(L.RESET_OK)
+	elseif cmd == "resetpos" then
+		db.pos = { point = "CENTER", relPoint = "CENTER", x = 0, y = 0 }
+		if NS.ApplyWindowPosition then NS:ApplyWindowPosition() end
+		NS.Print(L.RESETPOS_OK)
+	elseif cmd == "set" then
+		local a, b = string.match(rest or "", "^(%d+)%s*(%d*)$")
+		local total = tonumber(a)
+		local cap = tonumber(b)
+		if total then
+			db.totalPoints = math.max(0, total)
+			if cap and cap > 0 then db.weeklyCap = cap end
+			if NS.RefreshUI then NS:RefreshUI() end
+			NS.Print(string.format("%s %d / %d", L.SET_OK, db.totalPoints, db.weeklyCap))
+		else
+			NS.Print(L.SET_USAGE)
+		end
+	elseif cmd == "addwin" then
+		NS:AddQueueSample(480, "Arathi Basin")
+		NS:RecordMatch("Arathi Basin", true, 480, 780)
+		NS.Print(L.ADDWIN_OK)
+	elseif cmd == "addloss" then
+		NS:AddQueueSample(540, "Warsong Gulch")
+		NS:RecordMatch("Warsong Gulch", false, 540, 840)
+		NS.Print(L.ADDLOSS_OK)
+	else
+		NS.Print(L.HELP_LINE)
+	end
+end
+
+local loader = CreateFrame("Frame")
+loader:RegisterEvent("ADDON_LOADED")
+loader:RegisterEvent("PLAYER_LOGIN")
+loader:SetScript("OnEvent", function(_, event, arg1)
+	if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
+		local db = NS:EnsureDB()
+		if NS.ApplyLocale then NS:ApplyLocale(db.language) end
+		NS:CheckWeeklyRollover()
+	elseif event == "PLAYER_LOGIN" then
+		local db = NS:EnsureDB()
+		if NS.ApplyLocale then NS:ApplyLocale(db.language) end
+		NS:CheckWeeklyRollover()
+		if NS.InitScanner then NS:InitScanner() end
+		if NS.InitTracker then NS:InitTracker() end
+		if NS.InitUI then NS:InitUI() end
+		NS.Print(NS.L.LOADED)
+	end
+end)

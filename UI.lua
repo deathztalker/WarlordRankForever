@@ -1,0 +1,2232 @@
+-- WarlordRank / UI.lua
+-- Author: Deathztalker (John Matias Ortiz Peñailillo) | Character: Augustø Pynøchet
+-- UX/UI moderno v4.1: gradientes WoW Forever 16001, animaciones Lerp/Pulse, dashboard en 3 pestañas y minimapa
+local NS = _G.WarlordRank
+if not NS then return end
+
+local WIN_W = 376
+local COLLAPSED_H = 50
+local EXPANDED_H = 404
+
+local ui = {}
+local hookedPvPFrames = {}
+local dockMonitor = CreateFrame("Frame")
+local dockTick = 0
+local lastDocked = nil
+local lastShown = nil
+local lastTarget = nil
+local lastOffX = nil
+local lastOffY = nil
+local lastHostShown = nil
+local lastStatusState = nil
+local pvpToggleBtn = nil
+local minimapBtn = nil
+
+-- Animator Lerp para StatusBars (solo corre mientras alguna barra esta interpolando)
+local lerpBars = {}
+local barLerpFrame = CreateFrame("Frame")
+barLerpFrame:Hide()
+
+local PVP_WATCH_NAMES = {
+	"PVPFrame",
+	"HonorFrame",
+	"PVPParentFrame",
+	"AtlasLootPVPSidePanel",
+	"CharacterFrame",
+}
+
+-- Helpers visuales compartidos con EmbedPvP.lua
+local UI = {}
+NS.UI = UI
+
+local function SafeShown(f)
+	if not f or (f.IsForbidden and f:IsForbidden()) or not f.IsShown then return false end
+	local ok, shown = pcall(f.IsShown, f)
+	return ok and NS.IsPlain(shown) and shown == true
+end
+UI.SafeShown = SafeShown
+
+local function SetSolidColor(tex, r, g, b, a)
+	if not tex then return end
+	if tex.SetColorTexture then
+		tex:SetColorTexture(r, g, b, a or 1)
+	else
+		tex:SetTexture(r, g, b, a or 1)
+	end
+end
+UI.SetSolidColor = SetSolidColor
+
+local function ApplyGradient(tex, orient, r1, g1, b1, a1, r2, g2, b2, a2)
+	if not tex then return end
+	if tex.SetGradient and type(_G.CreateColor) == "function" then
+		SetSolidColor(tex, 1, 1, 1, 1)
+		local c1 = _G.CreateColor(r1, g1, b1, a1 or 1)
+		local c2 = _G.CreateColor(r2, g2, b2, a2 or 1)
+		tex:SetGradient(orient or "VERTICAL", c1, c2)
+	else
+		SetSolidColor(tex, (r1 + r2) * 0.5, (g1 + g2) * 0.5, (b1 + b2) * 0.5, ((a1 or 1) + (a2 or 1)) * 0.5)
+	end
+end
+UI.ApplyGradient = ApplyGradient
+
+local function ApplyCardBackdrop(frame, bgTop, bgBot, bdColor, bdAlpha)
+	if not frame then return end
+	local rT, gT, bT, aT = bgTop[1], bgTop[2], bgTop[3], bgTop[4] or 0.95
+	local rB, gB, bB, aB = bgBot[1], bgBot[2], bgBot[3], bgBot[4] or 0.97
+	local bdR, bdG, bdB = bdColor[1] or 0.45, bdColor[2] or 0.45, bdColor[3] or 0.55
+	local bdA = bdAlpha or 0.85
+
+	local bg = frame._wrBg or frame:CreateTexture(nil, "BACKGROUND")
+	bg:SetPoint("TOPLEFT", 1, -1)
+	bg:SetPoint("BOTTOMRIGHT", -1, 1)
+	ApplyGradient(bg, "VERTICAL", rB, gB, bB, aB, rT, gT, bT, aT)
+	frame._wrBg = bg
+
+	local sheen = frame._wrSheen or frame:CreateTexture(nil, "ARTWORK", nil, 1)
+	sheen:SetPoint("TOPLEFT", 1, -1)
+	sheen:SetPoint("TOPRIGHT", -1, -1)
+	sheen:SetHeight(1)
+	SetSolidColor(sheen, 1, 1, 1, 0.08)
+	frame._wrSheen = sheen
+
+	local edges = frame._wrEdges
+	if not edges then
+		edges = {}
+		for i = 1, 4 do edges[i] = frame:CreateTexture(nil, "BORDER", nil, 3) end
+		edges[1]:SetPoint("TOPLEFT");     edges[1]:SetPoint("TOPRIGHT");    edges[1]:SetHeight(1)
+		edges[2]:SetPoint("BOTTOMLEFT");  edges[2]:SetPoint("BOTTOMRIGHT"); edges[2]:SetHeight(1)
+		edges[3]:SetPoint("TOPLEFT");     edges[3]:SetPoint("BOTTOMLEFT");  edges[3]:SetWidth(1)
+		edges[4]:SetPoint("TOPRIGHT");    edges[4]:SetPoint("BOTTOMRIGHT"); edges[4]:SetWidth(1)
+		frame._wrEdges = edges
+	end
+	for i = 1, 4 do SetSolidColor(edges[i], bdR, bdG, bdB, bdA) end
+end
+UI.ApplyCardBackdrop = ApplyCardBackdrop
+
+local function SetBackdropBorder(frame, r, g, b, a)
+	if not frame then return end
+	if frame._wrEdges then
+		for i = 1, 4 do SetSolidColor(frame._wrEdges[i], r, g, b, a or 1) end
+	elseif frame.SetBackdropBorderColor then
+		frame:SetBackdropBorderColor(r, g, b, a or 1)
+	end
+end
+UI.SetBackdropBorder = SetBackdropBorder
+
+local function MakeText(parent, fontObj, justifyH)
+	local fs = parent:CreateFontString(nil, "OVERLAY", fontObj or "GameFontHighlightSmall")
+	if fs.SetWordWrap then fs:SetWordWrap(false) end
+	fs:SetJustifyH(justifyH or "LEFT")
+	return fs
+end
+UI.MakeText = MakeText
+
+local function MakeFlatButton(parent, w, h, label, theme, goldStyle)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(w, h)
+	local bd = goldStyle and { 0.72, 0.56, 0.24 } or (theme and theme.border or { 0.45, 0.45, 0.55 })
+	local ac = goldStyle and { 0.96, 0.78, 0.28 } or (theme and theme.accent or { 0.85, 0.35, 0.35 })
+	ApplyCardBackdrop(b,
+		goldStyle and { 0.14, 0.11, 0.07, 0.96 } or { 0.11, 0.12, 0.16, 0.96 },
+		goldStyle and { 0.06, 0.05, 0.04, 0.98 } or { 0.06, 0.06, 0.09, 0.98 },
+		bd, 0.88)
+
+	local hl = b:CreateTexture(nil, "HIGHLIGHT")
+	hl:SetPoint("TOPLEFT", 1, -1)
+	hl:SetPoint("BOTTOMRIGHT", -1, 1)
+	SetSolidColor(hl, ac[1], ac[2], ac[3], 0.22)
+
+	local fs = MakeText(b, "GameFontHighlightSmall", "CENTER")
+	fs:SetPoint("LEFT", 3, 0)
+	fs:SetPoint("RIGHT", -3, 0)
+	fs:SetText(label or "")
+	b.text = fs
+	return b
+end
+UI.MakeFlatButton = MakeFlatButton
+
+local function MakePulseAnim(target, minA, maxA, dur)
+	if not (target and target.CreateAnimationGroup) then return nil end
+	local ag = target:CreateAnimationGroup()
+	ag:SetLooping("BOUNCE")
+	local anim = ag:CreateAnimation("Alpha")
+	anim:SetFromAlpha(maxA or 1.0)
+	anim:SetToAlpha(minA or 0.35)
+	anim:SetDuration(dur or 0.65)
+	anim:SetSmoothing("IN_OUT")
+	return ag
+end
+UI.MakePulseAnim = MakePulseAnim
+
+local function UpdateBarSpark(widget)
+	if not widget or not widget.spark or not widget.bar then return end
+	local maxV = math.max(1, widget.targetMax or 1)
+	local val = widget.dispVal or 0
+	local frac = NS.Clamp(val / maxV, 0, 1)
+	local bw = widget.bar:GetWidth() or (widget.fixedWidth or 350)
+	if frac > 0.015 and frac < 0.99 and bw > 10 then
+		widget.spark:ClearAllPoints()
+		widget.spark:SetPoint("CENTER", widget.bar, "LEFT", math.floor(bw * frac + 0.5), 0)
+		widget.spark:Show()
+	else
+		widget.spark:Hide()
+	end
+end
+
+barLerpFrame:SetScript("OnUpdate", function(_, elapsed)
+	local anyActive = false
+	local step = math.min(1, elapsed * 10)
+	for i = 1, #lerpBars do
+		local w = lerpBars[i]
+		if w and w.animating then
+			local diff = (w.targetVal or 0) - (w.dispVal or 0)
+			if math.abs(diff) <= 0.35 or step >= 1 then
+				w.dispVal = w.targetVal or 0
+				w.animating = false
+			else
+				w.dispVal = (w.dispVal or 0) + diff * step
+				anyActive = true
+			end
+			w.bar:SetValue(NS.Clamp(w.dispVal, 0, math.max(1, w.targetMax or 1)))
+			UpdateBarSpark(w)
+		end
+	end
+	if not anyActive then
+		barLerpFrame:Hide()
+	end
+end)
+
+local function SetBarTarget(widget, cur, maxV, instant)
+	if not widget or not widget.bar then return end
+	local safeMax = math.max(1, maxV or 1)
+	local safeCur = NS.Clamp(cur or 0, 0, safeMax)
+	widget.targetMax = safeMax
+	widget.targetVal = safeCur
+	widget.bar:SetMinMaxValues(0, safeMax)
+
+	if not widget.registeredLerp then
+		widget.registeredLerp = true
+		lerpBars[#lerpBars + 1] = widget
+	end
+
+	if instant or widget.dispVal == nil or math.abs(safeCur - widget.dispVal) < 0.5 then
+		widget.dispVal = safeCur
+		widget.animating = false
+		widget.bar:SetValue(safeCur)
+		UpdateBarSpark(widget)
+	else
+		widget.animating = true
+		barLerpFrame:Show()
+	end
+end
+UI.SetBarTarget = SetBarTarget
+
+local function SetBarFillGradient(widget, r, g, b)
+	if not widget or not widget.bar then return end
+	widget.bar:SetStatusBarColor(r, g, b, 1)
+	local tex = widget.bar:GetStatusBarTexture()
+	if tex and tex.SetGradient and type(_G.CreateColor) == "function" then
+		local cL = _G.CreateColor(math.max(0.08, r * 0.62), math.max(0.08, g * 0.62), math.max(0.08, b * 0.62), 1)
+		local cR = _G.CreateColor(math.min(1, r * 1.18 + 0.06), math.min(1, g * 1.18 + 0.06), math.min(1, b * 1.18 + 0.06), 1)
+		tex:SetGradient("HORIZONTAL", cL, cR)
+	end
+end
+UI.SetBarFillGradient = SetBarFillGradient
+
+local function MakeProgressBar(parent, yOff, titleText, fillR, fillG, fillB, theme, showTicks, compact)
+	local holder = CreateFrame("Frame", nil, parent)
+	holder:SetPoint("TOPLEFT", compact and 8 or 12, yOff)
+	holder:SetPoint("TOPRIGHT", compact and -8 or -12, yOff)
+	holder:SetHeight(compact and 21 or 27)
+
+	local lbl = MakeText(holder, "GameFontNormalSmall", "LEFT")
+	lbl:SetPoint("TOPLEFT", 0, 0)
+	lbl:SetWidth(compact and 98 or 118)
+	lbl:SetText(titleText)
+	lbl:SetTextColor(0.95, 0.84, 0.54)
+
+	local val = MakeText(holder, "GameFontHighlightSmall", "RIGHT")
+	val:SetPoint("TOPRIGHT", 0, 0)
+	val:SetPoint("LEFT", lbl, "RIGHT", 4, 0)
+	val:SetText("0 / 0 (0%)")
+
+	local barH = compact and 8 or 11
+	local bar = CreateFrame("StatusBar", nil, holder)
+	bar:SetPoint("TOPLEFT", 0, compact and -12 or -14)
+	bar:SetPoint("TOPRIGHT", 0, compact and -12 or -14)
+	bar:SetHeight(barH)
+	bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+	bar:SetMinMaxValues(0, 1)
+	bar:SetValue(0)
+
+	local bg = bar:CreateTexture(nil, "BACKGROUND")
+	bg:SetAllPoints()
+	ApplyGradient(bg, "VERTICAL", 0.02, 0.02, 0.035, 0.96, 0.06, 0.06, 0.09, 0.96)
+
+	local gloss = bar:CreateTexture(nil, "ARTWORK", nil, 2)
+	gloss:SetPoint("TOPLEFT", 1, -1)
+	gloss:SetPoint("TOPRIGHT", -1, -1)
+	gloss:SetHeight(compact and 3 or 4)
+	SetSolidColor(gloss, 1, 1, 1, 0.14)
+
+	local spark = bar:CreateTexture(nil, "OVERLAY")
+	spark:SetSize(2, barH)
+	SetSolidColor(spark, 1, 1, 1, 0.90)
+	spark:Hide()
+
+	if showTicks then
+		local bw = (WIN_W - 24)
+		for _, frac in ipairs({ 0.25, 0.50, 0.75 }) do
+			local tk = bar:CreateTexture(nil, "OVERLAY")
+			tk:SetSize(1, barH - 2)
+			tk:SetPoint("LEFT", bar, "LEFT", math.floor(bw * frac + 0.5), 0)
+			SetSolidColor(tk, 0, 0, 0, 0.42)
+		end
+	end
+
+	local bd = theme and theme.border or { 0.35, 0.35, 0.45 }
+	local brd = {}
+	for i = 1, 4 do
+		local t = bar:CreateTexture(nil, "OVERLAY", nil, 3)
+		SetSolidColor(t, bd[1], bd[2], bd[3], 0.80)
+		brd[i] = t
+	end
+	brd[1]:SetPoint("TOPLEFT");     brd[1]:SetPoint("TOPRIGHT");    brd[1]:SetHeight(1)
+	brd[2]:SetPoint("BOTTOMLEFT");  brd[2]:SetPoint("BOTTOMRIGHT"); brd[2]:SetHeight(1)
+	brd[3]:SetPoint("TOPLEFT");     brd[3]:SetPoint("BOTTOMLEFT");  brd[3]:SetWidth(1)
+	brd[4]:SetPoint("TOPRIGHT");    brd[4]:SetPoint("BOTTOMRIGHT"); brd[4]:SetWidth(1)
+
+	holder.label = lbl
+	holder.value = val
+	holder.bar = bar
+	holder.spark = spark
+	holder.fixedWidth = compact and 260 or (WIN_W - 24)
+	SetBarFillGradient(holder, fillR, fillG, fillB)
+	return holder
+end
+UI.MakeProgressBar = MakeProgressBar
+
+local function FormatGoalEstimate(goal, includeDays, doneText)
+	if goal.net <= 0 then return "|cff44ee66" .. doneText .. "|r" end
+	local bgUnit = (NS.L and NS.L.BG_SHORT) or "BG"
+	if includeDays then
+		return string.format("%d %s · %s · %s", goal.bgs, bgUnit, NS.FormatHours(goal.hours), NS.FormatDays(goal.days))
+	end
+	return string.format("%d %s · %s", goal.bgs, bgUnit, NS.FormatHours(goal.hours))
+end
+UI.FormatGoalEstimate = FormatGoalEstimate
+
+local function MakeKPICard(parent, xOff, yOff, w, titleText, theme, lblW)
+	local card = CreateFrame("Frame", nil, parent)
+	card:SetSize(w, 25)
+	card:SetPoint("TOPLEFT", xOff, yOff)
+	ApplyCardBackdrop(card, { 0.08, 0.085, 0.125, 0.94 }, { 0.045, 0.045, 0.07, 0.96 }, theme.border, 0.68)
+
+	local topLine = card:CreateTexture(nil, "ARTWORK", nil, 2)
+	topLine:SetPoint("TOPLEFT", 1, -1)
+	topLine:SetPoint("TOPRIGHT", -1, -1)
+	topLine:SetHeight(1)
+	SetSolidColor(topLine, theme.accent[1], theme.accent[2], theme.accent[3], 0.45)
+
+	local lbl = MakeText(card, "GameFontHighlightSmall", "LEFT")
+	lbl:SetPoint("LEFT", 6, 0)
+	lbl:SetWidth(lblW or 54)
+	lbl:SetText(titleText)
+	lbl:SetTextColor(theme.glow[1], theme.glow[2], theme.glow[3])
+
+	local val = MakeText(card, "GameFontHighlightSmall", "RIGHT")
+	val:SetPoint("RIGHT", -6, 0)
+	val:SetPoint("LEFT", lbl, "RIGHT", 2, 0)
+	val:SetText("-")
+	val:SetTextColor(0.95, 0.96, 0.98)
+
+	card.label = lbl
+	card.value = val
+	return card
+end
+
+local function MakeEstimateRow(parent, yOff, nameText)
+	local row = CreateFrame("Frame", nil, parent)
+	row:SetPoint("TOPLEFT", 10, yOff)
+	row:SetPoint("TOPRIGHT", -8, yOff)
+	row:SetHeight(16)
+
+	local lbl = MakeText(row, "GameFontNormalSmall", "LEFT")
+	lbl:SetPoint("LEFT", 0, 0)
+	lbl:SetWidth(94)
+	lbl:SetText(nameText)
+	lbl:SetTextColor(0.92, 0.83, 0.60)
+
+	local val = MakeText(row, "GameFontHighlightSmall", "RIGHT")
+	val:SetPoint("RIGHT", 0, 0)
+	val:SetPoint("LEFT", lbl, "RIGHT", 4, 0)
+	val:SetText("-")
+
+	row.label = lbl
+	row.value = val
+	return row
+end
+
+local function MakeStepperRow(parent, yOff, labelText, theme, onDelta)
+	local row = CreateFrame("Frame", nil, parent)
+	row:SetPoint("TOPLEFT", 10, yOff)
+	row:SetPoint("TOPRIGHT", -10, yOff)
+	row:SetHeight(22)
+
+	local lbl = MakeText(row, "GameFontHighlightSmall", "LEFT")
+	lbl:SetPoint("LEFT", 0, 0)
+	lbl:SetWidth(148)
+	lbl:SetText(labelText)
+	lbl:SetTextColor(0.86, 0.88, 0.92)
+
+	local plus = MakeFlatButton(row, 22, 18, "+", theme)
+	plus:SetPoint("RIGHT", 0, 0)
+	plus:SetScript("OnClick", function() onDelta(1) end)
+
+	local val = MakeText(row, "GameFontHighlightSmall", "CENTER")
+	val:SetPoint("RIGHT", plus, "LEFT", -3, 0)
+	val:SetWidth(64)
+	val:SetText("0")
+
+	local minus = MakeFlatButton(row, 22, 18, "-", theme)
+	minus:SetPoint("RIGHT", val, "LEFT", -3, 0)
+	minus:SetScript("OnClick", function() onDelta(-1) end)
+
+	row.label = lbl
+	row.value = val
+	return row
+end
+
+local function FindPvPAnchor()
+	local charShown = SafeShown(_G.CharacterFrame)
+	local charX = charShown and 38 or -32
+	if SafeShown(_G.PVPFrame) then return _G.PVPFrame, charX, -12 end
+	if SafeShown(_G.HonorFrame) then return _G.HonorFrame, charX, -12 end
+	if SafeShown(_G.PVPParentFrame) then return _G.PVPParentFrame, 6, 0 end
+	local cached = NS.GetCachedPvPFrame and NS:GetCachedPvPFrame()
+	if cached and SafeShown(cached) then
+		if _G.CharacterFrame and charShown and cached ~= _G.CharacterFrame then
+			return _G.CharacterFrame, 38, -12
+		end
+		return cached, charX, -12
+	end
+	return nil, 0, 0
+end
+UI.FindPvPAnchor = FindPvPAnchor
+
+function NS:HasVisiblePvPAnchor()
+	return FindPvPAnchor() ~= nil
+end
+
+local function ResolveToggleHost()
+	local host = _G.PVPFrame or _G.HonorFrame or _G.PVPParentFrame
+	if not host and NS.GetCachedPvPFrame then
+		local cached = NS:GetCachedPvPFrame()
+		if cached and cached ~= _G.CharacterFrame then
+			host = cached
+		end
+	end
+	return host
+end
+
+local function UpdatePvPToggleLabel()
+	if not pvpToggleBtn then return end
+	local w = NS:GetWeeklySummary()
+	if w.unpicked > 0 then
+		pvpToggleBtn.text:SetText("R14!")
+	elseif w.ready > 0 then
+		pvpToggleBtn.text:SetText("R14*")
+	else
+		pvpToggleBtn.text:SetText(NS.L.BTN_R14)
+	end
+end
+
+local function EnsurePvPToggleButton(theme)
+	local db = NS:EnsureDB()
+	if db.embedPvP ~= false then
+		if pvpToggleBtn then
+			pvpToggleBtn:Hide()
+		end
+		lastHostShown = false
+		return
+	end
+	local host = ResolveToggleHost()
+	if not host or (host.IsForbidden and host:IsForbidden()) then return end
+
+	if not pvpToggleBtn then
+		local btn = MakeFlatButton(host, 44, 18, NS.L.BTN_R14, theme, true)
+		btn:SetFrameLevel((host:GetFrameLevel() or 1) + 12)
+		btn.text:SetTextColor(1.0, 0.86, 0.36)
+		btn:SetScript("OnClick", function()
+			local db = NS:EnsureDB()
+			db.docked = true
+			db.shown = not db.shown
+			NS:UpdateDockLayout()
+			if db.shown then NS:RefreshUI() end
+		end)
+		btn:SetScript("OnEnter", function(selfBtn)
+			local w = NS:GetWeeklySummary()
+			local L = NS.L
+			GameTooltip:SetOwner(selfBtn, "ANCHOR_TOP")
+			GameTooltip:ClearLines()
+			GameTooltip:AddLine(L.TITLE .. " (" .. theme.className .. ")")
+			GameTooltip:AddLine(L.TT_TOGGLE_CLICK, 0.85, 0.85, 0.85, true)
+			if w.unpicked > 0 then
+				GameTooltip:AddLine(L.WEEKLY_MISSING_ONE, 1, 0.72, 0.25)
+			elseif w.ready > 0 then
+				GameTooltip:AddLine(string.format(L.WEEKLY_READY_FMT, L.WEEKLY_DEFAULT_TITLE, w.ready * NS.QUEST_PTS), 1, 0.88, 0.30)
+			end
+			GameTooltip:Show()
+		end)
+		btn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+		btn:SetPoint("TOPRIGHT", host, "TOPRIGHT", -56, -14)
+		pvpToggleBtn = btn
+		UpdatePvPToggleLabel()
+	end
+
+	local hostShown = SafeShown(host)
+	if lastHostShown ~= hostShown then
+		lastHostShown = hostShown
+		pvpToggleBtn:SetShown(hostShown)
+	end
+end
+
+local function HookWatchTarget(c)
+	if not c or hookedPvPFrames[c] or (c.IsForbidden and c:IsForbidden()) or not c.HookScript then
+		return
+	end
+	hookedPvPFrames[c] = true
+	c:HookScript("OnShow", function()
+		NS:UpdateDockLayout()
+		if NS.RefreshPvPEmbed then NS:RefreshPvPEmbed() end
+		if NS.ScheduleScan then NS:ScheduleScan(0.15, true) end
+	end)
+	c:HookScript("OnHide", function()
+		NS:UpdateDockLayout()
+		if NS.RefreshPvPEmbed then NS:RefreshPvPEmbed() end
+	end)
+end
+
+local function WatchPvPFrames()
+	for i = 1, #PVP_WATCH_NAMES do
+		HookWatchTarget(_G[PVP_WATCH_NAMES[i]])
+	end
+	if NS.GetCachedPvPFrame then
+		HookWatchTarget(NS:GetCachedPvPFrame())
+	end
+end
+
+function NS:ApplyWindowPosition()
+	if not self.frame then return end
+	local db = self:EnsureDB()
+	local pos = db.pos or {}
+	self.frame:ClearAllPoints()
+	self.frame:SetPoint(pos.point or "CENTER", UIParent, pos.relPoint or "CENTER", pos.x or 0, pos.y or 0)
+end
+
+function NS:UpdateDockLayout()
+	if not self.frame then return end
+	local db = self:EnsureDB()
+	WatchPvPFrames()
+	EnsurePvPToggleButton(self:GetTheme())
+
+	local docked = db.docked and true or false
+	local shownOpt = (db.shown ~= false)
+
+	if docked then
+		local anchor, offX, offY = FindPvPAnchor()
+		if anchor and shownOpt then
+			local atlasSide = SafeShown(_G.AtlasLootPVPSidePanel) and _G.AtlasLootPVPSidePanel or nil
+			local target = atlasSide or anchor
+			local x = atlasSide and 6 or offX
+			local y = atlasSide and 0 or offY
+
+			if lastDocked ~= true or lastShown ~= true or lastTarget ~= target or lastOffX ~= x or lastOffY ~= y then
+				lastDocked, lastShown, lastTarget, lastOffX, lastOffY = true, true, target, x, y
+				self.frame:SetFrameStrata("HIGH")
+				self.frame:ClearAllPoints()
+				self.frame:SetPoint("TOPLEFT", target, "TOPRIGHT", x, y)
+			end
+			if not self.frame:IsShown() then
+				self.frame:Show()
+				self:RefreshUI()
+				if self.ScheduleScan then self:ScheduleScan(0.20, true) end
+			end
+		else
+			if lastDocked ~= true or lastShown ~= false or lastTarget ~= nil then
+				lastDocked, lastShown, lastTarget, lastOffX, lastOffY = true, false, nil, nil, nil
+			end
+			if self.frame:IsShown() then self.frame:Hide() end
+		end
+	else
+		if lastDocked ~= false or lastTarget ~= nil then
+			lastDocked = false
+			lastTarget, lastOffX, lastOffY = nil, nil, nil
+			self.frame:SetFrameStrata("MEDIUM")
+			self:ApplyWindowPosition()
+		end
+		lastShown = shownOpt
+		if shownOpt and not self.frame:IsShown() then
+			self.frame:Show()
+			self:RefreshUI()
+		elseif not shownOpt and self.frame:IsShown() then
+			self.frame:Hide()
+		end
+	end
+
+	if self.RefreshPvPEmbed then
+		self:RefreshPvPEmbed()
+	end
+end
+
+function NS:UpdateLiveStatusLine()
+	if self.UpdatePvPEmbedStatus then
+		self:UpdatePvPEmbedStatus()
+	end
+	if not ui.statusText then return end
+	local L = self.L
+	local state, mapName, elapsed, queuedCount = "idle", "", 0, 0
+	if self.GetLivePrimaryStatus then
+		state, mapName, elapsed, queuedCount = self:GetLivePrimaryStatus()
+	end
+
+	if state == "active" then
+		SetSolidColor(ui.statusDot, 0.96, 0.30, 0.24, 1)
+		ui.statusText:SetTextColor(0.98, 0.42, 0.34)
+		ui.statusText:SetText(string.format(L.ACTIVE_STATUS, mapName, self.FormatMMSS(elapsed)))
+	elseif state == "confirm" then
+		SetSolidColor(ui.statusDot, 1.0, 0.82, 0.18, 1)
+		ui.statusText:SetTextColor(1.0, 0.84, 0.22)
+		ui.statusText:SetText(string.format(L.CONFIRM_STATUS, mapName, self.FormatMMSS(elapsed)))
+	elseif state == "queued" then
+		SetSolidColor(ui.statusDot, 0.25, 0.80, 1.0, 1)
+		ui.statusText:SetTextColor(0.40, 0.85, 1.0)
+		if (queuedCount or 1) > 1 and L.QUEUED_MULTI then
+			ui.statusText:SetText(string.format(L.QUEUED_MULTI, queuedCount, mapName, self.FormatMMSS(elapsed)))
+		else
+			ui.statusText:SetText(string.format(L.QUEUED_STATUS, mapName, self.FormatMMSS(elapsed)))
+		end
+	else
+		SetSolidColor(ui.statusDot, 0.42, 0.45, 0.50, 1)
+		ui.statusText:SetTextColor(0.65, 0.67, 0.72)
+		ui.statusText:SetText(L.IDLE_STATUS)
+	end
+
+	if ui.statusPill and lastStatusState ~= state then
+		lastStatusState = state
+		if state == "confirm" then
+			SetBackdropBorder(ui.statusPill, 1.0, 0.84, 0.20, 1.0)
+			if ui.statusPulse then ui.statusPulse:Play() end
+		else
+			if ui.statusPulse then ui.statusPulse:Stop(); ui.statusDot:SetAlpha(1) end
+			local bd = self:GetTheme().border
+			SetBackdropBorder(ui.statusPill, bd[1], bd[2], bd[3], 0.55)
+		end
+	end
+
+	local ses = self.session or { wins = 0, losses = 0, pts = 0, streak = 0 }
+	local streak = ses.streak or 0
+	if streak >= 2 then
+		ui.sessionText:SetText(string.format("%d%s-%d%s |cff44ee66(%d%s)|r", ses.wins or 0, L.W_SHORT, ses.losses or 0, L.L_SHORT, streak, L.W_SHORT))
+	elseif streak <= -2 then
+		ui.sessionText:SetText(string.format("%d%s-%d%s |cffff6655(%d%s)|r", ses.wins or 0, L.W_SHORT, ses.losses or 0, L.L_SHORT, math.abs(streak), L.L_SHORT))
+	else
+		ui.sessionText:SetText(string.format("%d%s-%d%s (+%dp)", ses.wins or 0, L.W_SHORT, ses.losses or 0, L.L_SHORT, ses.pts or 0))
+	end
+end
+
+function NS:OnQueuePop(mapName)
+	lastStatusState = nil
+	if ui.statusPill then
+		SetBackdropBorder(ui.statusPill, 1.0, 0.86, 0.22, 1.0)
+	end
+	self:Debug("Pop BG: " .. tostring(mapName or "?"))
+	if self.UpdateLiveStatusLine then self:UpdateLiveStatusLine() end
+	if self.UpdateMinimapBadge then self:UpdateMinimapBadge() end
+end
+
+-- Tooltips interactivos (100% multidioma)
+local function ShowHKTooltip(anchorFrame, anchorDir)
+	if not GameTooltip then return end
+	local db = NS:EnsureDB()
+	local st = NS:ComputeStats()
+	local L = NS.L
+	local theme = NS:GetTheme()
+
+	GameTooltip:SetOwner(anchorFrame, anchorDir or "ANCHOR_TOP")
+	GameTooltip:ClearLines()
+	GameTooltip:AddLine(L.HK_TITLE, theme.glow[1], theme.glow[2], theme.glow[3])
+	GameTooltip:AddDoubleLine(L.HK_LIFETIME, NS.FormatNumber(st.hkLifetime), 0.85, 0.85, 0.85, 1.0, 0.86, 0.30)
+	GameTooltip:AddDoubleLine(L.HK_TODAY, NS.FormatNumber(st.hkToday), 0.8, 0.8, 0.8, 0.45, 0.90, 1.0)
+	GameTooltip:AddDoubleLine(L.HK_YESTERDAY, NS.FormatNumber(st.hkYesterday), 0.8, 0.8, 0.8, 0.92, 0.92, 0.95)
+	GameTooltip:AddDoubleLine(L.HK_WEEK, NS.FormatNumber(st.hkWeek), 0.8, 0.8, 0.8, 0.45, 0.92, 0.58)
+	GameTooltip:AddDoubleLine(L.HK_LAST_WEEK, NS.FormatNumber(st.hkLastWeek), 0.8, 0.8, 0.8, 0.84, 0.86, 0.92)
+
+	GameTooltip:AddLine(" ")
+	local maxRankStr = (st.highestRankNumber or 0) > 0
+		and string.format("R%d %s", st.highestRankNumber, (st.highestRankName ~= "" and st.highestRankName) or (db.rankName or ""))
+		or L.NO_RANK_TAG
+	GameTooltip:AddDoubleLine(L.HIGHEST_RANK, maxRankStr, 0.8, 0.8, 0.8, 1.0, 0.84, 0.28)
+	GameTooltip:AddDoubleLine(L.CAREER_BGS, string.format("%d%s - %d%s (%.0f%%)", st.wins, L.W_SHORT, st.losses, L.L_SHORT, st.wrPct), 0.8, 0.8, 0.8, 0.95, 0.95, 0.95)
+	if (st.totalPlaySec or 0) > 0 then
+		GameTooltip:AddDoubleLine(L.CAREER_PLAYTIME, string.format("%s (%dd)", NS.FormatHours(st.totalPlaySec / 3600), st.activeDays or 0), 0.8, 0.8, 0.8, 0.65, 0.85, 1.0)
+	end
+	if (st.capInc or 0) > 0 then
+		GameTooltip:AddDoubleLine(L.CAREER_CAP_INC, "+" .. tostring(st.capInc) .. " pts", 0.8, 0.8, 0.8, 0.40, 0.92, 0.55)
+	end
+	if (st.avIgnored or 0) > 0 then
+		GameTooltip:AddLine(string.format(L.AV_IGNORED_FMT, tostring(st.avIgnored)), 0.65, 0.65, 0.68)
+	end
+	GameTooltip:AddLine(" ")
+	GameTooltip:AddLine(L.TT_CLICK_STATS, 0.55, 0.82, 1.0)
+	GameTooltip:Show()
+end
+UI.ShowHKTooltip = ShowHKTooltip
+
+local function ShowWeeklyTooltip(cardFrame)
+	if not GameTooltip then return end
+	local db = NS:EnsureDB()
+	local L = NS.L
+	local w = NS:GetWeeklySummary()
+	local theme = NS:GetTheme()
+
+	GameTooltip:SetOwner(cardFrame, "ANCHOR_RIGHT")
+	GameTooltip:ClearLines()
+	GameTooltip:AddLine(L.WEEKLY_TT_TITLE, theme.glow[1], theme.glow[2], theme.glow[3])
+	GameTooltip:AddDoubleLine(L.WEEKLY_TT_RESET, NS.FormatResetCountdown(w.secUntilReset), 0.8, 0.8, 0.8, 0.45, 0.85, 1)
+	GameTooltip:AddDoubleLine(L.WEEKLY_TT_STATE, string.format("%d / %d", w.completed, w.target), 0.8, 0.8, 0.8, 1, 1, 1)
+
+	if #(w.activeList or {}) > 0 then
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine(L.WEEKLY_TT_ACTIVE, 0.45, 0.88, 1.0)
+		for i = 1, #w.activeList do
+			local q = w.activeList[i]
+			local tag = q.ready and ("|cff44ee66" .. L.WEEKLY_TT_READY_TAG .. "|r") or ("|cffffcc33" .. (q.progress or L.WEEKLY_TT_PROG_TAG) .. "|r")
+			GameTooltip:AddDoubleLine("  " .. tostring(q.title), tag, 0.92, 0.92, 0.92, 1, 1, 1)
+		end
+	end
+
+	if #(w.completedList or {}) > 0 then
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine(L.WEEKLY_TT_COMPLETED, 0.35, 0.92, 0.55)
+		for i = 1, #w.completedList do
+			GameTooltip:AddLine("  [OK] " .. tostring(w.completedList[i].title), 0.85, 0.92, 0.85)
+		end
+	elseif (db.weeklyChatCompleted or 0) > 0 then
+		GameTooltip:AddLine(L.WEEKLY_TT_CHAT_COMP .. tostring(db.weeklyChatCompleted), 0.35, 0.92, 0.55)
+	end
+
+	if w.unpicked > 0 then
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine(string.format(L.WEEKLY_TT_UNPICKED, w.unpicked, w.unpicked * NS.QUEST_PTS), 1.0, 0.72, 0.25)
+		for i = 1, #(w.unpickedTitles or {}) do
+			GameTooltip:AddLine("  [!] " .. tostring(w.unpickedTitles[i]), 0.95, 0.80, 0.45)
+		end
+	end
+
+	if not db.autoQuests then
+		GameTooltip:AddLine(string.format(L.WEEKLY_TT_MANUAL, tostring(db.pendingQuests or 0)), 0.45, 0.82, 1.0)
+	end
+	GameTooltip:AddLine(" ")
+	GameTooltip:AddLine(L.WEEKLY_TT_CLICK, 0.55, 0.82, 1.0)
+	GameTooltip:Show()
+end
+UI.ShowWeeklyTooltip = ShowWeeklyTooltip
+
+local function ShowProgressTooltip(barHolder, kind)
+	if not GameTooltip then return end
+	local db = NS:EnsureDB()
+	local L = NS.L
+	local st = NS:ComputeStats()
+	local theme = NS:GetTheme()
+	local w = st.weekly
+
+	GameTooltip:SetOwner(barHolder, "ANCHOR_RIGHT")
+	GameTooltip:ClearLines()
+	if kind == "rank" then
+		local rankTitle = (db.rankNumber or 0) > 0 and string.format(L.RANK_FMT, db.rankNumber, db.rankName or "") or L.RANK_UNKNOWN
+		GameTooltip:AddLine(L.NEXT_RANK, 0.98, 0.82, 0.28)
+		GameTooltip:AddDoubleLine(L.TT_CUR, rankTitle, 0.8, 0.8, 0.8, 1, 1, 1)
+		GameTooltip:AddDoubleLine(L.TT_PTS, string.format("%d / %d (%s %d)", st.rankCur, st.rankMax, L.TT_MISSING, st.nextRank.raw), 0.8, 0.8, 0.8, 1, 0.88, 0.45)
+		GameTooltip:AddDoubleLine(L.TT_EST, FormatGoalEstimate(st.nextRank, false, L.DONE), 0.8, 0.8, 0.8, 0.45, 0.90, 1.0)
+	elseif kind == "cap" then
+		GameTooltip:AddLine(L.WEEKLY_CAP, theme.glow[1], theme.glow[2], theme.glow[3])
+		GameTooltip:AddDoubleLine(L.TT_PROGRESS, string.format("%d / %d (%s %d)", st.totalPts, st.weeklyCap, L.TT_MISSING, st.cap.raw), 0.8, 0.8, 0.8, 1, 1, 1)
+		if st.capInc > 0 then
+			GameTooltip:AddDoubleLine(L.TT_CAP_INC, "+" .. tostring(st.capInc) .. " pts", 0.8, 0.8, 0.8, 0.40, 0.92, 0.55)
+		end
+		if st.questBonus > 0 then
+			GameTooltip:AddDoubleLine(L.TT_WEEKLY_BONUS, string.format("-%d pts (%d x 500p)", st.questBonus, st.effectiveQuests), 0.8, 0.8, 0.8, 1, 0.82, 0.30)
+		end
+		GameTooltip:AddDoubleLine(L.TT_NET_REM, FormatGoalEstimate(st.cap, true, L.CAPPED_LABEL or L.DONE), 0.8, 0.8, 0.8, 0.45, 0.90, 1.0)
+		GameTooltip:AddDoubleLine(L.WEEKLY_TT_RESET, NS.FormatResetCountdown(w.secUntilReset), 0.8, 0.8, 0.8, 0.72, 0.82, 0.96)
+	else
+		GameTooltip:AddLine(L.R14_GOAL, 1, 0.82, 0.25)
+		GameTooltip:AddDoubleLine(L.TT_TOTAL_ACC, string.format("%d / %d (%.1f%%)", st.totalPts, st.r14Target, (st.totalPts * 100 / st.r14Target)), 0.8, 0.8, 0.8, 1, 1, 1)
+		GameTooltip:AddDoubleLine(L.TT_MISSING, string.format(L.TT_NET_FMT, st.r14.raw, st.r14.net), 0.8, 0.8, 0.8, 1, 0.88, 0.45)
+		GameTooltip:AddDoubleLine(L.TT_EST, FormatGoalEstimate(st.r14, true, L.DONE), 0.8, 0.8, 0.8, 0.45, 0.90, 1.0)
+		if st.weeksToR14Cap and st.r14.net > 0 then
+			GameTooltip:AddDoubleLine(L.TT_R14_UNLOCK, string.format("~%d (%s)", st.weeksToR14Cap, string.format(L.CAP_INC_SHORT, st.capInc)), 0.8, 0.8, 0.8, 0.45, 0.92, 0.58)
+		end
+	end
+	GameTooltip:Show()
+end
+UI.ShowProgressTooltip = ShowProgressTooltip
+
+local function ShowStatusTooltip(pill)
+	if not GameTooltip then return end
+	local L = NS.L
+	local st = NS:ComputeStats()
+	local info = NS.GetLiveTimerInfo and NS:GetLiveTimerInfo() or { queuesList = {} }
+	local ses = NS.session or {}
+
+	GameTooltip:SetOwner(pill, "ANCHOR_RIGHT")
+	GameTooltip:ClearLines()
+	GameTooltip:AddLine(L.TT_TELEMETRY, 0.40, 0.85, 1.0)
+
+	local list = info.queuesList or {}
+	if #list > 0 then
+		for i = 1, #list do
+			local q = list[i]
+			local tag = (q.state == "active" and ("|cffff6655" .. L.TT_IN_BG .. "|r"))
+				or (q.state == "confirm" and ("|cffffd100" .. L.TT_POP_READY .. "|r"))
+				or ("|cff55ccff" .. L.TT_IN_QUEUE .. "|r")
+			GameTooltip:AddDoubleLine("  " .. tostring(q.mapName), tag .. " · " .. NS.FormatMMSS(q.elapsed), 0.92, 0.92, 0.92, 1, 1, 1)
+		end
+	else
+		GameTooltip:AddLine("  " .. L.IDLE_STATUS, 0.65, 0.68, 0.72)
+	end
+
+	GameTooltip:AddLine(" ")
+	local streak = ses.streak or 0
+	local streakStr = (streak > 0 and ("|cff44ee66" .. string.format(L.STREAK_WIN_FMT, streak) .. "|r"))
+		or (streak < 0 and ("|cffff5555" .. string.format(L.STREAK_LOSS_FMT, math.abs(streak)) .. "|r"))
+		or "-"
+	GameTooltip:AddDoubleLine(L.TT_CUR_SESSION, string.format("%d%s-%d%s (+%dp)", ses.wins or 0, L.W_SHORT, ses.losses or 0, L.L_SHORT, ses.pts or 0), 0.8, 0.8, 0.8, 1, 1, 1)
+	GameTooltip:AddDoubleLine(L.TT_STREAK_PACE, string.format("%s · %s", streakStr, st.sessionPtsPerHour and string.format("%.0f/h", st.sessionPtsPerHour) or L.NO_DATA_TAG), 0.8, 0.8, 0.8, 1, 1, 1)
+	GameTooltip:AddDoubleLine(L.TT_AVERAGES, string.format("%s %.1fm · %s %.1fm", L.QUEUE, st.queueMin, L.MATCH, st.matchMin), 0.8, 0.8, 0.8, 0.78, 0.88, 1.0)
+	GameTooltip:Show()
+end
+UI.ShowStatusTooltip = ShowStatusTooltip
+
+local function ShowKPITooltip(card, kind)
+	if not GameTooltip then return end
+	local db = NS:EnsureDB()
+	local L = NS.L
+	local st = NS:ComputeStats()
+	local theme = NS:GetTheme()
+
+	GameTooltip:SetOwner(card, "ANCHOR_RIGHT")
+	GameTooltip:ClearLines()
+	if kind == "wr" then
+		GameTooltip:AddLine(L.TT_WR_TITLE, theme.glow[1], theme.glow[2], theme.glow[3])
+		GameTooltip:AddDoubleLine(L.TT_GLOBAL, string.format("%.1f%% (%d%s - %d%s)", st.wrPct, st.wins, L.W_SHORT, st.losses, L.L_SHORT), 0.8, 0.8, 0.8, 1, 1, 1)
+		for mapName, ms in pairs(st.byMap or {}) do
+			local mwr = (ms.total > 0) and (ms.wins * 100 / ms.total) or 0
+			GameTooltip:AddDoubleLine("  " .. mapName, string.format("%d%s-%d%s (%.0f%%)", ms.wins, L.W_SHORT, ms.losses, L.L_SHORT, mwr), 0.78, 0.82, 0.88, 0.92, 0.92, 0.92)
+		end
+		GameTooltip:AddLine(" "); GameTooltip:AddLine(L.TT_CLICK_HISTORY, 0.55, 0.82, 1.0)
+	elseif kind == "time" then
+		GameTooltip:AddLine(L.TT_TIME_TITLE, theme.glow[1], theme.glow[2], theme.glow[3])
+		GameTooltip:AddDoubleLine(L.TT_AVG_QUEUE, string.format("%.1f m (%d %s)", st.queueMin, st.queueSamples or 0, L.TT_SAMPLES), 0.8, 0.8, 0.8, 1, 1, 1)
+		GameTooltip:AddDoubleLine(L.TT_AVG_MATCH, string.format("%.1f m (%d %s)", st.matchMin, st.totalMatches or 0, L.BG_SHORT), 0.8, 0.8, 0.8, 1, 1, 1)
+		for mapName, ms in pairs(st.byMap or {}) do
+			if (ms.avgMatchSec or 0) > 0 then
+				GameTooltip:AddDoubleLine("  " .. mapName, NS.FormatMMSS(ms.avgMatchSec), 0.78, 0.82, 0.88, 0.9, 0.9, 0.9)
+			end
+		end
+		GameTooltip:AddLine(" "); GameTooltip:AddLine(L.TT_CLICK_SETTINGS, 0.55, 0.82, 1.0)
+	elseif kind == "rate" then
+		GameTooltip:AddLine(L.TT_PERF_TITLE, theme.glow[1], theme.glow[2], theme.glow[3])
+		GameTooltip:AddDoubleLine(L.TT_AVG_BG, string.format("%.1f pts", st.avgPts), 0.8, 0.8, 0.8, 1, 0.88, 0.45)
+		GameTooltip:AddDoubleLine(L.TT_HIST_PACE, string.format("%.0f pts/h", st.ptsPerHour), 0.8, 0.8, 0.8, 0.45, 0.92, 0.60)
+		if st.sessionPtsPerHour then
+			GameTooltip:AddDoubleLine(L.TT_SES_PACE, string.format("%.0f pts/h", st.sessionPtsPerHour), 0.8, 0.8, 0.8, 0.45, 0.85, 1.0)
+		end
+	elseif kind == "mode" then
+		GameTooltip:AddLine(L.TT_MODE_TITLE, theme.glow[1], theme.glow[2], theme.glow[3])
+		GameTooltip:AddDoubleLine(L.TT_PTS_WL, string.format("+%d / +%d", st.ptsWin, st.ptsLoss), 0.8, 0.8, 0.8, 1, 0.88, 0.40)
+		GameTooltip:AddDoubleLine(L.TT_MODE_DETECT, db.autoMode and L.AUTO_TAG or L.MANUAL_TAG, 0.8, 0.8, 0.8, 0.45, 0.92, 0.58)
+		GameTooltip:AddDoubleLine(L.HOURS_DAY .. ":", string.format("%.1fh (%s)", st.hoursPerDay, st.usingAutoHours and L.MEASURED_TAG or L.MANUAL_TAG), 0.8, 0.8, 0.8, 1, 1, 1)
+		GameTooltip:AddLine(" "); GameTooltip:AddLine(L.TT_MODE_CLICK, 0.55, 0.82, 1.0)
+	end
+	GameTooltip:Show()
+end
+
+-- Constructores modulares por pestaña (mantiene bajo el limite de locales/upvalues)
+local function BuildOverviewTab(parent, theme, db)
+	local L = NS.L
+	local ac, bd, gl, fc = theme.accent, theme.border, theme.glow, theme.factionColor
+
+	local statusPill = CreateFrame("Frame", nil, parent)
+	statusPill:SetPoint("TOPLEFT", 12, -2)
+	statusPill:SetPoint("TOPRIGHT", -12, -2)
+	statusPill:SetHeight(22)
+	statusPill:EnableMouse(true)
+	ApplyCardBackdrop(statusPill, { 0.08, 0.085, 0.12, 0.94 }, { 0.04, 0.045, 0.07, 0.96 }, bd, 0.58)
+	statusPill:SetScript("OnEnter", function(p) ShowStatusTooltip(p) end)
+	statusPill:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+	local statusDot = statusPill:CreateTexture(nil, "OVERLAY")
+	statusDot:SetSize(7, 7)
+	statusDot:SetPoint("LEFT", 7, 0)
+	SetSolidColor(statusDot, 0.45, 0.48, 0.52, 1)
+
+	local sessionText = MakeText(statusPill, "GameFontHighlightSmall", "RIGHT")
+	sessionText:SetPoint("RIGHT", -7, 0)
+	sessionText:SetWidth(108)
+	sessionText:SetTextColor(0.86, 0.88, 0.92)
+	sessionText:SetText("0V-0D (+0p)")
+
+	local statusText = MakeText(statusPill, "GameFontHighlightSmall", "LEFT")
+	statusText:SetPoint("LEFT", statusDot, "RIGHT", 6, 0)
+	statusText:SetPoint("RIGHT", sessionText, "LEFT", -6, 0)
+	statusText:SetText(L.IDLE_STATUS)
+
+	local barRank = MakeProgressBar(parent, -28, L.NEXT_RANK, 0.92, 0.66, 0.16, theme, false, false)
+	local barCap  = MakeProgressBar(parent, -58, L.WEEKLY_CAP, ac[1], ac[2], ac[3], theme, false, false)
+	local barR14  = MakeProgressBar(parent, -88, L.R14_GOAL, fc[1], fc[2], fc[3], theme, true, false)
+	for barKey, barHolder in pairs({ rank = barRank, cap = barCap, r14 = barR14 }) do
+		barHolder:EnableMouse(true)
+		barHolder:SetScript("OnEnter", function(bh) ShowProgressTooltip(bh, barKey) end)
+		barHolder:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	end
+
+	local weeklyCard = CreateFrame("Frame", nil, parent)
+	weeklyCard:SetPoint("TOPLEFT", 12, -120)
+	weeklyCard:SetPoint("TOPRIGHT", -12, -120)
+	weeklyCard:SetHeight(26)
+	weeklyCard:EnableMouse(true)
+	ApplyCardBackdrop(weeklyCard, { 0.08, 0.085, 0.12, 0.95 }, { 0.045, 0.045, 0.07, 0.97 }, bd, 0.72)
+	weeklyCard:SetScript("OnEnter", function(c) ShowWeeklyTooltip(c) end)
+	weeklyCard:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	weeklyCard:SetScript("OnMouseUp", function()
+		if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
+		if NS.RefreshUI then NS:RefreshUI() end
+		local w = NS:GetWeeklySummary()
+		NS.Print(string.format(NS.L.WEEKLY_PRINT_FMT,
+			w.completed, w.target, w.ready, w.inProgress, w.unpicked))
+	end)
+
+	local weeklyStripe = weeklyCard:CreateTexture(nil, "ARTWORK", nil, 2)
+	weeklyStripe:SetPoint("TOPLEFT", 1, -1)
+	weeklyStripe:SetPoint("BOTTOMLEFT", 1, 1)
+	weeklyStripe:SetWidth(3)
+	SetSolidColor(weeklyStripe, ac[1], ac[2], ac[3], 1)
+
+	local weeklyBadge = MakeText(weeklyCard, "GameFontNormalSmall", "RIGHT")
+	weeklyBadge:SetPoint("RIGHT", -8, 0)
+	weeklyBadge:SetWidth(68)
+
+	local weeklyText = MakeText(weeklyCard, "GameFontHighlightSmall", "LEFT")
+	weeklyText:SetPoint("LEFT", 10, 0)
+	weeklyText:SetPoint("RIGHT", weeklyBadge, "LEFT", -6, 0)
+
+	local kpiW = 174
+	local kpiWR   = MakeKPICard(parent, 12,            -151, kpiW, L.KPI_WR,       theme, 56)
+	local kpiTime = MakeKPICard(parent, 12 + kpiW + 4, -151, kpiW, L.KPI_QUEUE_BG, theme, 68)
+	local kpiRate = MakeKPICard(parent, 12,            -179, kpiW, L.KPI_PACE,     theme, 52)
+	local kpiMode = MakeKPICard(parent, 12 + kpiW + 4, -179, kpiW, L.KPI_MODE,     theme, 50)
+	for kpiKind, kpiCard in pairs({ wr = kpiWR, time = kpiTime, rate = kpiRate, mode = kpiMode }) do
+		kpiCard:EnableMouse(true)
+		kpiCard:SetScript("OnEnter", function(kc) ShowKPITooltip(kc, kpiKind) end)
+		kpiCard:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	end
+	kpiWR:SetScript("OnMouseUp", function()
+		db.activeTab = "history"
+		NS:RefreshUI()
+	end)
+	kpiTime:SetScript("OnMouseUp", function()
+		db.activeTab = "settings"
+		NS:RefreshUI()
+	end)
+	kpiMode:SetScript("OnMouseUp", function(_, btn)
+		if btn == "RightButton" then
+			NS:RestoreAutoMode()
+			NS.Print(NS.L.AUTO_OK)
+		else
+			db.autoMode = false
+			db.bonusMode = not db.bonusMode
+			NS:RefreshUI()
+		end
+	end)
+
+	-- Tira visible de Muertes con Honor Totales y Carrera (clic -> Historial)
+	local hkStrip = CreateFrame("Frame", nil, parent)
+	hkStrip:SetPoint("TOPLEFT", 12, -208)
+	hkStrip:SetPoint("TOPRIGHT", -12, -208)
+	hkStrip:SetHeight(24)
+	hkStrip:EnableMouse(true)
+	ApplyCardBackdrop(hkStrip, { 0.085, 0.075, 0.105, 0.95 }, { 0.045, 0.040, 0.065, 0.97 }, { 0.72, 0.56, 0.24 }, 0.72)
+	hkStrip:SetScript("OnEnter", function(s) ShowHKTooltip(s, "ANCHOR_RIGHT") end)
+	hkStrip:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	hkStrip:SetScript("OnMouseUp", function()
+		db.activeTab = "history"
+		NS:RefreshUI()
+	end)
+
+	local hkStripDot = hkStrip:CreateTexture(nil, "OVERLAY")
+	hkStripDot:SetSize(6, 6)
+	hkStripDot:SetPoint("LEFT", 7, 0)
+	SetSolidColor(hkStripDot, 0.96, 0.78, 0.28, 1)
+
+	local hkStripRight = MakeText(hkStrip, "GameFontHighlightSmall", "RIGHT")
+	hkStripRight:SetPoint("RIGHT", -8, 0)
+	hkStripRight:SetWidth(86)
+	hkStripRight:SetTextColor(1.0, 0.86, 0.34)
+
+	local hkStripLeft = MakeText(hkStrip, "GameFontHighlightSmall", "LEFT")
+	hkStripLeft:SetPoint("LEFT", hkStripDot, "RIGHT", 6, 0)
+	hkStripLeft:SetPoint("RIGHT", hkStripRight, "LEFT", -6, 0)
+	hkStripLeft:SetTextColor(0.92, 0.94, 0.98)
+
+	local estBox = CreateFrame("Frame", nil, parent)
+	estBox:SetPoint("TOPLEFT", 12, -236)
+	estBox:SetPoint("TOPRIGHT", -12, -236)
+	estBox:SetHeight(78)
+	ApplyCardBackdrop(estBox, { 0.08, 0.075, 0.115, 0.95 }, { 0.04, 0.035, 0.06, 0.98 }, bd, 0.88)
+
+	local estStripe = estBox:CreateTexture(nil, "ARTWORK", nil, 2)
+	estStripe:SetPoint("TOPLEFT", 1, -1)
+	estStripe:SetPoint("BOTTOMLEFT", 1, 1)
+	estStripe:SetWidth(3)
+	ApplyGradient(estStripe, "VERTICAL", ac[1], ac[2], ac[3], 0.95, gl[1], gl[2], gl[3], 0.95)
+
+	local estRank = MakeEstimateRow(estBox, -6,  L.EST_RANK)
+	local estCap  = MakeEstimateRow(estBox, -23, L.EST_CAP)
+	local estR14  = MakeEstimateRow(estBox, -40, L.EST_R14)
+
+	local estFoot = MakeText(estBox, "GameFontHighlightSmall", "LEFT")
+	estFoot:SetPoint("TOPLEFT", 10, -57)
+	estFoot:SetPoint("TOPRIGHT", -8, -57)
+	estFoot:SetTextColor(0.65, 0.72, 0.84)
+	estFoot:SetText("")
+
+	ui.statusPill = statusPill
+	ui.statusDot = statusDot
+	ui.statusPulse = MakePulseAnim(statusDot, 0.25, 1.0, 0.55)
+	ui.statusText = statusText
+	ui.sessionText = sessionText
+	ui.barRank = barRank
+	ui.barCap = barCap
+	ui.barR14 = barR14
+	ui.weeklyStripe = weeklyStripe
+	ui.weeklyPulse = MakePulseAnim(weeklyStripe, 0.30, 1.0, 0.70)
+	ui.weeklyText = weeklyText
+	ui.weeklyBadge = weeklyBadge
+	ui.kpiWR = kpiWR
+	ui.kpiTime = kpiTime
+	ui.kpiRate = kpiRate
+	ui.kpiMode = kpiMode
+	ui.hkStripLeft = hkStripLeft
+	ui.hkStripRight = hkStripRight
+	ui.estRank = estRank
+	ui.estCap = estCap
+	ui.estR14 = estR14
+	ui.estFoot = estFoot
+end
+
+local function MakeStatCell(parent, xOff, yOff, w, lblText, valColor)
+	local cell = CreateFrame("Frame", nil, parent)
+	cell:SetPoint("TOPLEFT", xOff, yOff)
+	cell:SetSize(w, 16)
+
+	local lbl = MakeText(cell, "GameFontHighlightSmall", "LEFT")
+	lbl:SetPoint("LEFT", 0, 0)
+	lbl:SetWidth(math.floor(w * 0.54))
+	lbl:SetText(lblText)
+	lbl:SetTextColor(0.76, 0.80, 0.88)
+
+	local val = MakeText(cell, "GameFontHighlightSmall", "RIGHT")
+	val:SetPoint("RIGHT", 0, 0)
+	val:SetPoint("LEFT", lbl, "RIGHT", 2, 0)
+	val:SetText("-")
+	if valColor then
+		val:SetTextColor(valColor[1], valColor[2], valColor[3])
+	end
+
+	cell.label = lbl
+	cell.value = val
+	return cell
+end
+
+local function BuildHistoryTab(parent, theme)
+	local L = NS.L
+	local bd, gl = theme.border, theme.glow
+
+	-- Tarjeta de HK Totales y Estadisticas PvP de Carrera
+	local statsCard = CreateFrame("Frame", nil, parent)
+	statsCard:SetPoint("TOPLEFT", 12, -2)
+	statsCard:SetPoint("TOPRIGHT", -12, -2)
+	statsCard:SetHeight(66)
+	statsCard:EnableMouse(true)
+	ApplyCardBackdrop(statsCard, { 0.085, 0.075, 0.115, 0.95 }, { 0.04, 0.04, 0.068, 0.98 }, { 0.72, 0.56, 0.24 }, 0.80)
+	statsCard:SetScript("OnEnter", function(c) ShowHKTooltip(c, "ANCHOR_RIGHT") end)
+	statsCard:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+
+	local colW = 162
+	ui.statHKLife = MakeStatCell(statsCard, 10,  -6,  colW, L.HK_LIFETIME, { 1.0, 0.86, 0.30 })
+	ui.statHKDay  = MakeStatCell(statsCard, 182, -6,  colW, L.TODAY_SHORT .. " / " .. L.YESTERDAY_SHORT .. ":", { 0.45, 0.90, 1.0 })
+	ui.statHKWk   = MakeStatCell(statsCard, 10,  -25, colW, L.WEEK_SHORT .. " / " .. L.HK_LAST_WEEK, { 0.45, 0.92, 0.58 })
+	ui.statMaxR   = MakeStatCell(statsCard, 182, -25, colW, L.HIGHEST_RANK, { 0.98, 0.82, 0.28 })
+	ui.statBGs    = MakeStatCell(statsCard, 10,  -44, colW, L.CAREER_BGS, { 0.95, 0.96, 0.98 })
+	ui.statTime   = MakeStatCell(statsCard, 182, -44, colW, L.CAREER_PLAYTIME, { 0.75, 0.86, 1.0 })
+
+	local mapHdr = MakeText(parent, "GameFontNormalSmall", "LEFT")
+	mapHdr:SetPoint("TOPLEFT", 14, -74)
+	mapHdr:SetText(L.MAP_BREAKDOWN)
+	mapHdr:SetTextColor(gl[1], gl[2], gl[3])
+	ui.mapHdr = mapHdr
+
+	ui.mapRows = {}
+	for i = 1, 3 do
+		local row = CreateFrame("Frame", nil, parent)
+		row:SetPoint("TOPLEFT", 12, -90 - (i - 1) * 21)
+		row:SetPoint("TOPRIGHT", -12, -90 - (i - 1) * 21)
+		row:SetHeight(19)
+		ApplyCardBackdrop(row, { 0.075, 0.08, 0.115, 0.92 }, { 0.04, 0.045, 0.07, 0.94 }, bd, 0.55)
+
+		local name = MakeText(row, "GameFontHighlightSmall", "LEFT")
+		name:SetPoint("LEFT", 7, 0)
+		name:SetWidth(122)
+
+		local bar = CreateFrame("StatusBar", nil, row)
+		bar:SetPoint("LEFT", name, "RIGHT", 6, 0)
+		bar:SetSize(98, 7)
+		bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+		bar:SetMinMaxValues(0, 100)
+		bar:SetValue(0)
+		local bBg = bar:CreateTexture(nil, "BACKGROUND")
+		bBg:SetAllPoints()
+		SetSolidColor(bBg, 0.03, 0.03, 0.05, 0.95)
+
+		local stat = MakeText(row, "GameFontHighlightSmall", "RIGHT")
+		stat:SetPoint("RIGHT", -7, 0)
+		stat:SetPoint("LEFT", bar, "RIGHT", 6, 0)
+
+		row.name = name
+		row.bar = bar
+		row.stat = stat
+		row:Hide()
+		ui.mapRows[i] = row
+	end
+
+	local matchHdr = MakeText(parent, "GameFontNormalSmall", "LEFT")
+	matchHdr:SetPoint("TOPLEFT", 14, -158)
+	matchHdr:SetText(L.RECENT_MATCHES)
+	matchHdr:SetTextColor(gl[1], gl[2], gl[3])
+	ui.matchHdr = matchHdr
+
+	ui.matchRows = {}
+	for i = 1, 5 do
+		local row = CreateFrame("Frame", nil, parent)
+		row:SetPoint("TOPLEFT", 12, -174 - (i - 1) * 20)
+		row:SetPoint("TOPRIGHT", -12, -174 - (i - 1) * 20)
+		row:SetHeight(18)
+		ApplyCardBackdrop(row, { 0.07, 0.075, 0.105, 0.90 }, { 0.04, 0.04, 0.065, 0.92 }, bd, 0.45)
+
+		local res = MakeText(row, "GameFontHighlightSmall", "LEFT")
+		res:SetPoint("LEFT", 7, 0)
+		res:SetWidth(40)
+
+		local map = MakeText(row, "GameFontHighlightSmall", "LEFT")
+		map:SetPoint("LEFT", res, "RIGHT", 4, 0)
+		map:SetWidth(144)
+
+		local info = MakeText(row, "GameFontHighlightSmall", "RIGHT")
+		info:SetPoint("RIGHT", -7, 0)
+		info:SetPoint("LEFT", map, "RIGHT", 4, 0)
+		info:SetTextColor(0.80, 0.84, 0.90)
+
+		row.res = res
+		row.map = map
+		row.info = info
+		row:Hide()
+		ui.matchRows[i] = row
+	end
+
+	local emptyText = MakeText(parent, "GameFontHighlightSmall", "CENTER")
+	emptyText:SetPoint("TOPLEFT", 20, -142)
+	emptyText:SetPoint("TOPRIGHT", -20, -142)
+	if emptyText.SetWordWrap then emptyText:SetWordWrap(true) end
+	emptyText:SetTextColor(0.65, 0.68, 0.74)
+	emptyText:SetText(L.NO_HISTORY)
+	emptyText:Hide()
+	ui.historyEmpty = emptyText
+
+	local shareBtn = MakeFlatButton(parent, 172, 22, L.SHARE_BTN, theme, true)
+	shareBtn:SetPoint("BOTTOMLEFT", 12, 8)
+	shareBtn.text:SetTextColor(1.0, 0.86, 0.34)
+	shareBtn:SetScript("OnClick", function()
+		local ch = nil
+		if _G.IsShiftKeyDown and _G.IsShiftKeyDown() then
+			if _G.IsInInstance and _G.IsInInstance() then ch = "bg"
+			elseif _G.IsInGroup and _G.IsInGroup() then ch = "party" end
+		end
+		NS:ShareSummary(ch)
+	end)
+	shareBtn:SetScript("OnEnter", function(btn)
+		local Lc = NS.L
+		GameTooltip:SetOwner(btn, "ANCHOR_TOP")
+		GameTooltip:SetText(Lc.TT_SHARE_TITLE)
+		GameTooltip:AddLine(Lc.TT_SHARE_CLICK, 0.85, 0.85, 0.85)
+		GameTooltip:AddLine(Lc.TT_SHARE_SHIFT, 0.55, 0.85, 1.0)
+		GameTooltip:Show()
+	end)
+	shareBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	ui.shareBtn = shareBtn
+
+	local clearSesBtn = MakeFlatButton(parent, 172, 22, L.CLEAR_SES_BTN, theme)
+	clearSesBtn:SetPoint("BOTTOMRIGHT", -12, 8)
+	clearSesBtn:SetScript("OnClick", function()
+		NS.session = { wins = 0, losses = 0, pts = 0, playSec = 0, streak = 0 }
+		NS:RefreshUI()
+		NS.Print(NS.L.SESSION_CLEARED)
+	end)
+	ui.clearSesBtn = clearSesBtn
+end
+
+local function BuildSettingsTab(parent, theme, db)
+	local L = NS.L
+	local bd = theme.border
+
+	local modeBtn = MakeFlatButton(parent, 172, 22, L.MODE_NORMAL, theme)
+	modeBtn:SetPoint("TOPLEFT", 12, -4)
+	modeBtn:SetScript("OnClick", function()
+		db.autoMode = false
+		db.bonusMode = not db.bonusMode
+		NS:RefreshUI()
+	end)
+
+	local sourceBtn = MakeFlatButton(parent, 172, 22, L.STATS_REAL, theme)
+	sourceBtn:SetPoint("TOPRIGHT", -12, -4)
+	sourceBtn:SetScript("OnClick", function()
+		db.useRealStats = not db.useRealStats
+		NS:RefreshUI()
+	end)
+
+	local embOn = (db.embedPvP ~= false)
+	local embedBtn = MakeFlatButton(parent, 172, 22, L.EMBED_LABEL .. ": " .. (embOn and "ON" or "OFF"), theme)
+	embedBtn:SetPoint("TOPLEFT", 12, -30)
+	embedBtn:SetScript("OnClick", function()
+		db.embedPvP = not (db.embedPvP ~= false)
+		if NS.RefreshPvPEmbed then NS:RefreshPvPEmbed() end
+		NS:RefreshUI()
+		NS.Print(db.embedPvP and NS.L.EMBED_ON or NS.L.EMBED_OFF)
+	end)
+
+	local minimapBtnOpt = MakeFlatButton(parent, 172, 22, L.MINIMAP_LABEL .. ": ON", theme)
+	minimapBtnOpt:SetPoint("TOPRIGHT", -12, -30)
+	minimapBtnOpt:SetScript("OnClick", function()
+		db.minimap = db.minimap or { hide = false, angle = 220 }
+		db.minimap.hide = not db.minimap.hide
+		if NS.UpdateMinimapButton then NS:UpdateMinimapButton() end
+		NS:RefreshUI()
+		NS.Print(db.minimap.hide and NS.L.MINIMAP_HIDDEN or NS.L.MINIMAP_SHOWN)
+	end)
+
+	local langBtn = MakeFlatButton(parent, WIN_W - 24, 22, L.LANG_LABEL .. ": Auto", theme, true)
+	langBtn:SetPoint("TOPLEFT", 12, -56)
+	langBtn.text:SetTextColor(1.0, 0.88, 0.42)
+	langBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	langBtn:SetScript("OnClick", function(_, mouseBtn)
+		if mouseBtn == "RightButton" then
+			db.language = "auto"
+			if NS.ApplyLocale then NS:ApplyLocale("auto") end
+		elseif NS.CycleLanguage then
+			NS:CycleLanguage(false)
+		end
+		if NS.ApplyLocalizedLabels then NS:ApplyLocalizedLabels() end
+		NS:RefreshUI()
+		local disp = NS.GetLanguageDisplayName and NS:GetLanguageDisplayName(db.language) or tostring(db.language)
+		NS.Print(string.format(NS.L.LANG_SET_OK, disp))
+	end)
+	langBtn:SetScript("OnEnter", function(btn)
+		local Lc = NS.L
+		GameTooltip:SetOwner(btn, "ANCHOR_RIGHT")
+		GameTooltip:SetText(Lc.LANG_LABEL)
+		GameTooltip:AddLine(Lc.TT_CLICK_LANG, 0.55, 0.85, 1.0)
+		GameTooltip:Show()
+	end)
+	langBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+	local panel = CreateFrame("Frame", nil, parent)
+	panel:SetPoint("TOPLEFT", 12, -84)
+	panel:SetPoint("TOPRIGHT", -12, -84)
+	panel:SetHeight(196)
+	ApplyCardBackdrop(panel, { 0.08, 0.075, 0.115, 0.95 }, { 0.04, 0.035, 0.06, 0.98 }, bd, 0.85)
+
+	local questRow = CreateFrame("Frame", nil, panel)
+	questRow:SetPoint("TOPLEFT", 10, -10)
+	questRow:SetPoint("TOPRIGHT", -10, -10)
+	questRow:SetHeight(22)
+
+	local questLbl = MakeText(questRow, "GameFontHighlightSmall", "LEFT")
+	questLbl:SetPoint("LEFT", 0, 0)
+	questLbl:SetWidth(154)
+	questLbl:SetText(L.QUESTS_LABEL)
+	questLbl:SetTextColor(0.92, 0.85, 0.70)
+
+	local qAutoBtn = MakeFlatButton(questRow, 34, 18, L.QUESTS_AUTO, theme)
+	qAutoBtn:SetPoint("LEFT", questLbl, "RIGHT", 2, 0)
+	qAutoBtn:SetScript("OnClick", function()
+		db.autoQuests = not db.autoQuests
+		if db.autoQuests and NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
+		NS:RefreshUI()
+	end)
+
+	local qMinus = MakeFlatButton(questRow, 18, 18, "-", theme)
+	qMinus:SetPoint("LEFT", qAutoBtn, "RIGHT", 3, 0)
+	qMinus:SetScript("OnClick", function()
+		db.autoQuests = false
+		db.pendingQuests = NS.Clamp((db.pendingQuests or 0) - 1, 0, 10)
+		NS:RefreshUI()
+	end)
+
+	local questVal = MakeText(questRow, "GameFontNormalSmall", "CENTER")
+	questVal:SetPoint("LEFT", qMinus, "RIGHT", 2, 0)
+	questVal:SetWidth(18)
+	questVal:SetText("0")
+
+	local qPlus = MakeFlatButton(questRow, 18, 18, "+", theme)
+	qPlus:SetPoint("LEFT", questVal, "RIGHT", 2, 0)
+	qPlus:SetScript("OnClick", function()
+		db.autoQuests = false
+		db.pendingQuests = NS.Clamp((db.pendingQuests or 0) + 1, 0, 10)
+		NS:RefreshUI()
+	end)
+
+	local questSub = MakeText(questRow, "GameFontHighlightSmall", "RIGHT")
+	questSub:SetPoint("RIGHT", 0, 0)
+	questSub:SetPoint("LEFT", qPlus, "RIGHT", 2, 0)
+	questSub:SetText("(-0)")
+	questSub:SetTextColor(0.45, 0.90, 0.55)
+
+	local stepWR = MakeStepperRow(panel, -40, L.WINRATE .. " (%):", theme, function(delta)
+		db.useRealStats = false
+		db.manualWinrate = NS.Clamp((db.manualWinrate or 50) + delta * 5, 0, 100)
+		NS:RefreshUI()
+	end)
+	local stepQueue = MakeStepperRow(panel, -68, L.QUEUE .. " (min):", theme, function(delta)
+		db.useRealStats = false
+		db.manualQueueMin = NS.Clamp((db.manualQueueMin or 9) + delta, 0, 60)
+		NS:RefreshUI()
+	end)
+	local stepMatch = MakeStepperRow(panel, -96, L.MATCH .. " (min):", theme, function(delta)
+		db.useRealStats = false
+		db.manualMatchMin = NS.Clamp((db.manualMatchMin or 14) + delta, 1, 60)
+		NS:RefreshUI()
+	end)
+	local stepHours = MakeStepperRow(panel, -124, L.HOURS_DAY .. ":", theme, function(delta)
+		db.autoHours = false
+		db.hoursPerDay = NS.Clamp((db.hoursPerDay or 8) + delta, 1, 24)
+		NS:RefreshUI()
+	end)
+
+	local restoreAutoBtn = MakeFlatButton(panel, 332, 22, L.RESTORE_AUTO, theme, true)
+	restoreAutoBtn:SetPoint("TOP", panel, "TOP", 0, -158)
+	restoreAutoBtn.text:SetTextColor(0.42, 0.94, 0.58)
+	restoreAutoBtn:SetScript("OnClick", function()
+		NS:RestoreAutoMode()
+		NS.Print(NS.L.AUTO_OK)
+	end)
+
+	local creditsText = MakeText(parent, "GameFontHighlightSmall", "CENTER")
+	creditsText:SetPoint("TOPLEFT", 12, -288)
+	creditsText:SetPoint("TOPRIGHT", -12, -288)
+	creditsText:SetTextColor(0.58, 0.62, 0.70)
+	creditsText:SetText(string.format(L.CREDITS_LINE or "By %s · Character: %s", NS.BATTLETAG, NS.CHARACTER_CREDIT))
+
+	ui.modeBtn = modeBtn
+	ui.sourceBtn = sourceBtn
+	ui.embedBtn = embedBtn
+	ui.minimapBtnOpt = minimapBtnOpt
+	ui.langBtn = langBtn
+	ui.questLbl = questLbl
+	ui.qAutoBtn = qAutoBtn
+	ui.questVal = questVal
+	ui.questSub = questSub
+	ui.stepWR = stepWR
+	ui.stepQueue = stepQueue
+	ui.stepMatch = stepMatch
+	ui.stepHours = stepHours
+	ui.restoreAutoBtn = restoreAutoBtn
+	ui.creditsText = creditsText
+end
+
+local mapSortKeys = {}
+local function RefreshHistoryTab(st, db)
+	local L = NS.L
+
+	-- Actualizar tarjeta de HK Totales y Estadisticas de Carrera
+	if ui.statHKLife then
+		ui.statHKLife.value:SetText(NS.FormatNumber(st.hkLifetime))
+		ui.statHKDay.value:SetText(string.format("%s / %s", NS.FormatNumber(st.hkToday), NS.FormatNumber(st.hkYesterday)))
+		ui.statHKWk.value:SetText(string.format("%s / %s", NS.FormatNumber(st.hkWeek), NS.FormatNumber(st.hkLastWeek)))
+		local maxRStr = (st.highestRankNumber or 0) > 0
+			and string.format("R%d", st.highestRankNumber)
+			or L.NO_RANK_TAG
+		ui.statMaxR.value:SetText(maxRStr)
+		local streak = st.sessionStreak or 0
+		local streakTag = (streak >= 2 and string.format(" |cff44ee66(%d%s)|r", streak, L.W_SHORT))
+			or (streak <= -2 and string.format(" |cffff5555(%d%s)|r", math.abs(streak), L.L_SHORT))
+			or ""
+		ui.statBGs.value:SetText(string.format("%d%s-%d%s%s", st.wins, L.W_SHORT, st.losses, L.L_SHORT, streakTag))
+		ui.statTime.value:SetText(string.format("%s (%dd)", NS.FormatHours((st.totalPlaySec or 0) / 3600), st.activeDays or 0))
+	end
+
+	local hasMatches = (st.totalMatches or 0) > 0
+	if ui.historyEmpty then
+		ui.historyEmpty:SetShown(not hasMatches)
+	end
+
+	for k in pairs(mapSortKeys) do mapSortKeys[k] = nil end
+	local nMaps = 0
+	for mName in pairs(st.byMap or {}) do
+		nMaps = nMaps + 1
+		mapSortKeys[nMaps] = mName
+	end
+	if nMaps > 1 then
+		table.sort(mapSortKeys, function(a, b)
+			local ma, mb = st.byMap[a], st.byMap[b]
+			return (ma and ma.total or 0) > (mb and mb.total or 0)
+		end)
+	end
+
+	for i = 1, 3 do
+		local row = ui.mapRows[i]
+		local mName = mapSortKeys[i]
+		local ms = mName and st.byMap[mName]
+		if row and ms then
+			local mwr = (ms.total > 0) and (ms.wins * 100 / ms.total) or 0
+			row.name:SetText(mName)
+			row.bar:SetValue(mwr)
+			if mwr >= 55 then
+				row.bar:SetStatusBarColor(0.24, 0.84, 0.48, 1)
+			elseif mwr >= 45 then
+				row.bar:SetStatusBarColor(0.95, 0.78, 0.24, 1)
+			else
+				row.bar:SetStatusBarColor(0.92, 0.34, 0.28, 1)
+			end
+			row.stat:SetText(string.format("%d%s-%d%s (%.0f%%) · %s", ms.wins, L.W_SHORT, ms.losses, L.L_SHORT, mwr, NS.FormatMMSS(ms.avgMatchSec)))
+			row:Show()
+		elseif row then
+			row:Hide()
+		end
+	end
+
+	local history = db.history or {}
+	local totalH = #history
+	for i = 1, 5 do
+		local row = ui.matchRows[i]
+		local idx = totalH - i + 1
+		local h = idx >= 1 and history[idx] or nil
+		if row and h then
+			row.res:SetText(h.win and ("|cff44ee66" .. L.WIN_TAG .. "|r") or ("|cffff5555" .. L.LOSS_TAG .. "|r"))
+			row.map:SetText(h.map or L.UNKNOWN_MAP)
+			row.info:SetText(string.format("+%dp · %s · %s", h.pts or 0, NS.FormatMMSS(h.queueSec), NS.FormatMMSS(h.matchSec)))
+			row:Show()
+		elseif row then
+			row:Hide()
+		end
+	end
+end
+
+function NS:ApplyLocalizedLabels()
+	if not self.frame then return end
+	local L = self.L
+
+	if ui.tabButtons then
+		if ui.tabButtons.overview then ui.tabButtons.overview.text:SetText(L.TAB_OVERVIEW) end
+		if ui.tabButtons.history  then ui.tabButtons.history.text:SetText(L.TAB_HISTORY) end
+		if ui.tabButtons.settings then ui.tabButtons.settings.text:SetText(L.TAB_SETTINGS) end
+	end
+	if ui.barRank and ui.barRank.label then ui.barRank.label:SetText(L.NEXT_RANK) end
+	if ui.barCap and ui.barCap.label   then ui.barCap.label:SetText(L.WEEKLY_CAP) end
+	if ui.barR14 and ui.barR14.label   then ui.barR14.label:SetText(L.R14_GOAL) end
+	if ui.kpiWR and ui.kpiWR.label     then ui.kpiWR.label:SetText(L.KPI_WR) end
+	if ui.kpiTime and ui.kpiTime.label then ui.kpiTime.label:SetText(L.KPI_QUEUE_BG) end
+	if ui.kpiRate and ui.kpiRate.label then ui.kpiRate.label:SetText(L.KPI_PACE) end
+	if ui.kpiMode and ui.kpiMode.label then ui.kpiMode.label:SetText(L.KPI_MODE) end
+	if ui.estRank and ui.estRank.label then ui.estRank.label:SetText(L.EST_RANK) end
+	if ui.estCap and ui.estCap.label   then ui.estCap.label:SetText(L.EST_CAP) end
+	if ui.estR14 and ui.estR14.label   then ui.estR14.label:SetText(L.EST_R14) end
+
+	if ui.statHKLife then ui.statHKLife.label:SetText(L.HK_LIFETIME) end
+	if ui.statHKDay  then ui.statHKDay.label:SetText(L.TODAY_SHORT .. " / " .. L.YESTERDAY_SHORT .. ":") end
+	if ui.statHKWk   then ui.statHKWk.label:SetText(L.WEEK_SHORT .. " / " .. L.HK_LAST_WEEK) end
+	if ui.statMaxR   then ui.statMaxR.label:SetText(L.HIGHEST_RANK) end
+	if ui.statBGs    then ui.statBGs.label:SetText(L.CAREER_BGS) end
+	if ui.statTime   then ui.statTime.label:SetText(L.CAREER_PLAYTIME) end
+
+	if ui.mapHdr       then ui.mapHdr:SetText(L.MAP_BREAKDOWN) end
+	if ui.matchHdr     then ui.matchHdr:SetText(L.RECENT_MATCHES) end
+	if ui.historyEmpty then ui.historyEmpty:SetText(L.NO_HISTORY) end
+	if ui.shareBtn     then ui.shareBtn.text:SetText(L.SHARE_BTN) end
+	if ui.clearSesBtn  then ui.clearSesBtn.text:SetText(L.CLEAR_SES_BTN) end
+
+	if ui.questLbl      then ui.questLbl:SetText(L.QUESTS_LABEL) end
+	if ui.stepWR        then ui.stepWR.label:SetText(L.WINRATE .. " (%):") end
+	if ui.stepQueue     then ui.stepQueue.label:SetText(L.QUEUE .. " (min):") end
+	if ui.stepMatch     then ui.stepMatch.label:SetText(L.MATCH .. " (min):") end
+	if ui.stepHours     then ui.stepHours.label:SetText(L.HOURS_DAY .. ":") end
+	if ui.restoreAutoBtn then ui.restoreAutoBtn.text:SetText(L.RESTORE_AUTO) end
+	if ui.creditsText    then ui.creditsText:SetText(string.format(L.CREDITS_LINE or "By %s · Character: %s", NS.BATTLETAG, NS.CHARACTER_CREDIT)) end
+
+	if self.ApplyEmbedLocale then
+		self:ApplyEmbedLocale()
+	end
+end
+
+function NS:RefreshUI()
+	if not self.frame then return end
+	local db = self:EnsureDB()
+	local L = self.L
+	local st = self:ComputeStats()
+	local theme = self:GetTheme()
+	local w = st.weekly
+
+	-- Colapso o vista completa de 3 pestañas
+	if db.collapsed then
+		ui.body:Hide()
+		self.frame:SetHeight(COLLAPSED_H)
+		ui.collapseBtn.text:SetText("+")
+	else
+		ui.body:Show()
+		self.frame:SetHeight(EXPANDED_H)
+		ui.collapseBtn.text:SetText("-")
+
+		local tab = db.activeTab or "overview"
+		ui.tabOverview:SetShown(tab == "overview")
+		ui.tabHistory:SetShown(tab == "history")
+		ui.tabSettings:SetShown(tab == "settings")
+
+		for k, btn in pairs(ui.tabButtons) do
+			local active = (k == tab)
+			btn.ind:SetShown(active)
+			if active then
+				btn.text:SetTextColor(1, 0.88, 0.42)
+				ApplyGradient(btn._wrBg, "VERTICAL",
+					theme.header[1] * 1.15, theme.header[2] * 1.15, theme.header[3] * 1.15, 0.96,
+					theme.accent[1] * 0.25, theme.accent[2] * 0.25, theme.accent[3] * 0.25, 0.96)
+			else
+				btn.text:SetTextColor(0.68, 0.72, 0.78)
+				ApplyGradient(btn._wrBg, "VERTICAL", 0.04, 0.045, 0.07, 0.92, 0.07, 0.075, 0.11, 0.92)
+			end
+		end
+	end
+
+	-- Icono de rango o faccion
+	local rankIcon = self:GetRankIconPath(db.rankNumber)
+	local validRankIcon = rankIcon and (type(_G.GetFileIDFromPath) ~= "function" or _G.GetFileIDFromPath(rankIcon))
+	if validRankIcon then
+		ui.crestTex:SetTexture(rankIcon)
+		if not ui.crestTex:GetTexture() then
+			ui.crestTex:SetTexture(theme.crest)
+			if not ui.crestTex:GetTexture() then ui.crestTex:SetTexture(theme.crestFallback) end
+		end
+	else
+		ui.crestTex:SetTexture(theme.crest)
+		if not ui.crestTex:GetTexture() then ui.crestTex:SetTexture(theme.crestFallback) end
+	end
+
+	local isFullyAuto = db.useRealStats and db.autoMode and db.autoQuests and db.autoHours
+	if not isFullyAuto then
+		ui.autoBadge:SetText("|cff55b5ff" .. L.BADGE_MAN .. "|r")
+	elseif st.totalPts == 0 and st.rankCur == 0 and (db.lastScanAt or 0) == 0 then
+		ui.autoBadge:SetText("|cffff9933SYNC|r")
+	elseif st.dataQuality == "live" then
+		ui.autoBadge:SetText("|cff44ee66" .. L.BADGE_AUTO .. "|r")
+	else
+		ui.autoBadge:SetText("|cffffcc33" .. L.BADGE_AUTO .. "|r")
+	end
+
+	if (db.rankNumber or 0) > 0 and type(db.rankName) == "string" and db.rankName ~= "" then
+		ui.rankText:SetText(string.format(L.RANK_FMT, db.rankNumber, db.rankName))
+		ui.rankText:SetTextColor(0.98, 0.82, 0.28)
+	else
+		ui.rankText:SetText(L.RANK_UNKNOWN)
+		ui.rankText:SetTextColor(0.68, 0.70, 0.75)
+	end
+	if (st.hkToday or 0) > 0 then
+		ui.hkBadge:SetText(string.format("%s: |cffffcc33%s|r (+%d)", L.HK_SHORT, NS.FormatCompact(st.hkLifetime), st.hkToday))
+	else
+		ui.hkBadge:SetText(string.format("%s: |cffffcc33%s|r", L.HK_SHORT, NS.FormatCompact(st.hkLifetime)))
+	end
+	ui.dockBtn.text:SetText(db.docked and "F" or "A")
+
+	self:UpdateLiveStatusLine()
+
+	-- Barras suaves con Lerp + gradiente horizontal
+	local function setBar(widget, cur, maxV)
+		local safeMax = math.max(1, maxV)
+		local frac = self.Clamp(cur / safeMax, 0, 1)
+		local pctFmt = (frac > 0 and frac < 1) and "%.1f%%" or "%.0f%%"
+		widget.value:SetText(string.format("%d / %d (" .. pctFmt .. ")", cur, maxV, frac * 100))
+		SetBarTarget(widget, cur, safeMax, false)
+	end
+	setBar(ui.barRank, st.rankCur, st.rankMax)
+	setBar(ui.barCap, st.totalPts, st.weeklyCap)
+	setBar(ui.barR14, st.totalPts, st.r14Target)
+	if st.isCapped then
+		SetBarFillGradient(ui.barCap, 0.22, 0.84, 0.48)
+	else
+		SetBarFillGradient(ui.barCap, theme.accent[1], theme.accent[2], theme.accent[3])
+	end
+	if st.isR14 then
+		SetBarFillGradient(ui.barR14, 1.0, 0.82, 0.22)
+	else
+		SetBarFillGradient(ui.barR14, theme.factionColor[1], theme.factionColor[2], theme.factionColor[3])
+	end
+
+	-- Semanales
+	if ui.weeklyPulse then ui.weeklyPulse:Stop(); ui.weeklyStripe:SetAlpha(1) end
+	if not db.autoQuests then
+		SetSolidColor(ui.weeklyStripe, 0.35, 0.75, 1.0, 1)
+		ui.weeklyText:SetTextColor(0.55, 0.85, 1.0)
+		ui.weeklyText:SetText(string.format(L.WEEKLY_MANUAL_FMT, st.effectiveQuests))
+		ui.weeklyBadge:SetText(string.format("-%dp", st.questBonus))
+		ui.weeklyBadge:SetTextColor(0.45, 0.90, 0.55)
+	elseif w.ready > 0 then
+		local firstTitle = (w.activeList[1] and w.activeList[1].title) or L.WEEKLY_DEFAULT_TITLE
+		SetSolidColor(ui.weeklyStripe, 1.0, 0.84, 0.16, 1)
+		if ui.weeklyPulse then ui.weeklyPulse:Play() end
+		ui.weeklyText:SetTextColor(1.0, 0.88, 0.28)
+		ui.weeklyText:SetText(string.format(L.WEEKLY_READY_FMT, firstTitle, w.ready * self.QUEST_PTS))
+		ui.weeklyBadge:SetText(string.format("OK %d/%d", w.completed, w.target))
+		ui.weeklyBadge:SetTextColor(1.0, 0.88, 0.28)
+	elseif w.unpicked > 0 then
+		SetSolidColor(ui.weeklyStripe, 1.0, 0.58, 0.12, 1)
+		ui.weeklyText:SetTextColor(1.0, 0.68, 0.24)
+		if w.unpicked == 1 then
+			ui.weeklyText:SetText("[!] " .. L.WEEKLY_MISSING_ONE)
+		else
+			ui.weeklyText:SetText("[!] " .. string.format(L.WEEKLY_MISSING_MANY, w.unpicked, w.unpicked * self.QUEST_PTS))
+		end
+		ui.weeklyBadge:SetText(string.format("%d/%d", w.completed, w.target))
+		ui.weeklyBadge:SetTextColor(1.0, 0.68, 0.24)
+	elseif w.inProgress > 0 then
+		local q = w.activeList[1]
+		local shortTitle = q and string.gsub(q.title or "", "[Ss]emana ", "sem. ") or L.WEEKLY_DEFAULT_TITLE
+		local label = q and (q.progress and (shortTitle .. " (" .. q.progress .. ")") or shortTitle) or L.WEEKLY_DEFAULT_TITLE
+		SetSolidColor(ui.weeklyStripe, theme.accent[1], theme.accent[2], theme.accent[3], 1)
+		ui.weeklyText:SetTextColor(theme.glow[1], theme.glow[2], theme.glow[3])
+		ui.weeklyText:SetText(string.format(L.WEEKLY_PROG_FMT, label))
+		ui.weeklyBadge:SetText(string.format("-%dp", w.totalPending * self.QUEST_PTS))
+		ui.weeklyBadge:SetTextColor(0.85, 0.90, 0.96)
+	else
+		SetSolidColor(ui.weeklyStripe, 0.22, 0.84, 0.45, 1)
+		ui.weeklyText:SetTextColor(0.38, 0.92, 0.56)
+		ui.weeklyText:SetText(string.format(L.WEEKLY_DONE_FMT, w.completed, w.target))
+		ui.weeklyBadge:SetText(NS.FormatResetCountdown(w.secUntilReset))
+		ui.weeklyBadge:SetTextColor(0.65, 0.72, 0.80)
+	end
+
+	-- Grid KPI 2x2, Tira HK Totales y Proyeccion
+	ui.kpiWR.value:SetText(st.hasRealWR and string.format("%.0f%% (%d %s)", st.wrPct, st.totalMatches, L.BG_SHORT) or string.format("%.0f%% (%s)", st.wrPct, L.EST_TAG))
+	ui.kpiTime.value:SetText(string.format("%s / %s",
+		st.hasRealQueue and string.format("%.1fm", st.queueMin) or string.format("%.0fm*", st.queueMin),
+		st.hasRealMatch and string.format("%.1fm", st.matchMin) or string.format("%.0fm*", st.matchMin)))
+	ui.kpiRate.value:SetText(string.format("%.0f/%s · %.0f/h", st.avgPts, L.BG_SHORT, st.ptsPerHour))
+	ui.kpiMode.value:SetText(string.format("%s · %.1fh/d", db.bonusMode and L.MODE_BONUS_SHORT or L.MODE_NORMAL_SHORT, st.hoursPerDay))
+
+	if ui.hkStripLeft then
+		ui.hkStripLeft:SetText(string.format("%s: |cffffcc33%s|r · %s %s · %s %s · %s %s",
+			L.HK_SHORT, NS.FormatNumber(st.hkLifetime),
+			L.TODAY_SHORT, NS.FormatNumber(st.hkToday),
+			L.YESTERDAY_SHORT, NS.FormatNumber(st.hkYesterday),
+			L.WEEK_SHORT, NS.FormatNumber(st.hkWeek)))
+		if st.capInc > 0 then
+			ui.hkStripRight:SetText(string.format(L.CAP_INC_SHORT, st.capInc))
+		elseif (st.highestRankNumber or 0) > 0 then
+			ui.hkStripRight:SetText(string.format(L.MAX_RANK_SHORT, st.highestRankNumber))
+		else
+			ui.hkStripRight:SetText(string.format("%d%s-%d%s", st.wins, L.W_SHORT, st.losses, L.L_SHORT))
+		end
+	end
+
+	ui.estRank.value:SetText(FormatGoalEstimate(st.nextRank, false, L.DONE))
+	ui.estCap.value:SetText(FormatGoalEstimate(st.cap, true, L.CAPPED_LABEL or L.DONE))
+	ui.estR14.value:SetText(FormatGoalEstimate(st.r14, true, L.DONE))
+
+	if st.weeksToR14Cap and st.r14.net > 0 then
+		ui.estFoot:SetText(string.format(L.EST_FOOT_CAP_FMT,
+			st.weeksToR14Cap, st.capInc, NS.FormatResetCountdown(w.secUntilReset)))
+	else
+		ui.estFoot:SetText(string.format(L.EST_FOOT_HK_FMT,
+			NS.FormatResetCountdown(w.secUntilReset), NS.FormatNumber(st.hkLifetime), NS.FormatNumber(st.hkToday), NS.FormatNumber(st.hkWeek)))
+	end
+
+	-- Pestaña Historial
+	if not db.collapsed and (db.activeTab or "overview") == "history" then
+		RefreshHistoryTab(st, db)
+	end
+
+	-- Pestaña Ajustes
+	ui.modeBtn.text:SetText((db.bonusMode and L.MODE_BONUS or L.MODE_NORMAL) .. (db.autoMode and " [A]" or ""))
+	ui.modeBtn.text:SetTextColor(db.bonusMode and 1.0 or 0.92, db.bonusMode and 0.82 or 0.92, db.bonusMode and 0.25 or 0.94)
+
+	ui.sourceBtn.text:SetText(db.useRealStats and L.STATS_REAL or L.STATS_MANUAL)
+	ui.sourceBtn.text:SetTextColor(db.useRealStats and 0.35 or 0.45, db.useRealStats and 0.88 or 0.82, db.useRealStats and 0.55 or 1.0)
+
+	local embOn = (db.embedPvP ~= false)
+	ui.embedBtn.text:SetText(L.EMBED_LABEL .. ": " .. (embOn and "|cff44ee66ON|r" or "|cffff6655OFF|r"))
+
+	local mmOn = not (db.minimap and db.minimap.hide)
+	ui.minimapBtnOpt.text:SetText(L.MINIMAP_LABEL .. ": " .. (mmOn and "|cff44ee66ON|r" or "|cffff6655OFF|r"))
+
+	if ui.langBtn then
+		local dispLang = NS.GetLanguageDisplayName and NS:GetLanguageDisplayName(db.language) or tostring(db.language or "auto")
+		ui.langBtn.text:SetText(L.LANG_LABEL .. ": " .. dispLang)
+	end
+
+	ui.qAutoBtn.text:SetText(db.autoQuests and L.QUESTS_AUTO or L.QUESTS_MAN)
+	ui.qAutoBtn.text:SetTextColor(db.autoQuests and 0.35 or 0.45, db.autoQuests and 0.90 or 0.82, db.autoQuests and 0.55 or 1.0)
+	ui.questVal:SetText(tostring(st.effectiveQuests))
+	ui.questSub:SetText(string.format("(-%d)", st.questBonus))
+
+	ui.stepWR.value:SetText(st.hasRealWR and string.format("%.0f%% [R]", st.wrPct) or string.format("%d%%", db.manualWinrate or 50))
+	ui.stepQueue.value:SetText(st.hasRealQueue and string.format("%.1fm [R]", st.queueMin) or string.format("%.0fm", db.manualQueueMin or 9))
+	ui.stepMatch.value:SetText(st.hasRealMatch and string.format("%.1fm [R]", st.matchMin) or string.format("%.0fm", db.manualMatchMin or 14))
+	ui.stepHours.value:SetText(st.usingAutoHours and string.format("%.1fh [A]", st.hoursPerDay) or string.format("%.0fh", db.hoursPerDay or 8))
+
+	EnsurePvPToggleButton(theme)
+	UpdatePvPToggleLabel()
+	if self.UpdateMinimapButton then self:UpdateMinimapButton() end
+	if self.RefreshPvPEmbed then self:RefreshPvPEmbed() end
+end
+
+local function ShowTooltip(selfFrame)
+	if not GameTooltip then return end
+	local db = NS:EnsureDB()
+	local L = NS.L
+	local st = NS:ComputeStats()
+	local theme = NS:GetTheme()
+	local w = st.weekly
+
+	GameTooltip:SetOwner(selfFrame, "ANCHOR_RIGHT")
+	GameTooltip:ClearLines()
+	GameTooltip:AddLine("|cff" .. theme.classHex .. "Warlord|r|cffffcc33Rank|r v" .. NS.VERSION .. " · " .. theme.className)
+
+	local rankTitle = (db.rankNumber or 0) > 0 and string.format(L.RANK_FMT, db.rankNumber, db.rankName or "") or L.RANK_UNKNOWN
+	GameTooltip:AddDoubleLine(L.TT_CUR, rankTitle, 0.8, 0.8, 0.8, 1, 0.82, 0.25)
+	GameTooltip:AddDoubleLine(L.R14_GOAL .. ":", string.format("%d / %d", st.totalPts, st.r14Target), 0.8, 0.8, 0.8, 1, 1, 1)
+	GameTooltip:AddDoubleLine(L.WEEKLY_CAP .. ":", string.format("%d / %d (%s %s)", st.totalPts, st.weeklyCap, L.RESET_SHORT, NS.FormatResetCountdown(w.secUntilReset)), 0.8, 0.8, 0.8, 1, 1, 1)
+	if st.capInc > 0 then
+		GameTooltip:AddDoubleLine(L.TT_CAP_INC, "+" .. tostring(st.capInc), 0.8, 0.8, 0.8, 0.4, 0.9, 0.5)
+	end
+	GameTooltip:AddDoubleLine(L.HK_LIFETIME, string.format("%s (%s %s · %s %s)", NS.FormatNumber(st.hkLifetime), L.TODAY_SHORT, NS.FormatNumber(st.hkToday), L.WEEK_SHORT, NS.FormatNumber(st.hkWeek)), 0.8, 0.8, 0.8, 0.95, 0.85, 0.5)
+	GameTooltip:AddDoubleLine(L.QUESTS_LABEL, string.format("%d/%d (-%d pts)", w.completed, w.target, st.questBonus), 0.8, 0.8, 0.8, 1, 0.85, 0.3)
+	GameTooltip:AddDoubleLine(L.KPI_PACE .. ":", string.format("%.1fh/d (%s) · %d", st.hoursPerDay, st.usingAutoHours and L.MEASURED_TAG or L.BASE_TAG, st.queueSamples or 0), 0.8, 0.8, 0.8, 0.4, 0.85, 1)
+
+	if st.avIgnored > 0 then
+		GameTooltip:AddLine(string.format(L.AV_IGNORED_FMT, tostring(st.avIgnored)), 0.65, 0.65, 0.68)
+	end
+	GameTooltip:AddLine(" ")
+	GameTooltip:AddLine(string.format(L.CREDITS_LINE or "By %s · Character: %s", NS.BATTLETAG, NS.CHARACTER_CREDIT), 0.78, 0.72, 0.45)
+	GameTooltip:AddLine(L.HELP_LINE, 0.65, 0.75, 0.85, true)
+	GameTooltip:Show()
+end
+
+function NS:ToggleUI()
+	local db = self:EnsureDB()
+	if not self.frame then return end
+
+	if db.docked then
+		if FindPvPAnchor() then
+			db.shown = not db.shown
+			self:UpdateDockLayout()
+		else
+			db.docked = false
+			db.shown = true
+			self:UpdateDockLayout()
+			self:RefreshUI()
+			self.Print(self.L.DOCK_OFF)
+		end
+	else
+		db.shown = not db.shown
+		self:UpdateDockLayout()
+	end
+end
+
+-- Boton ligero y arrastrable en el Minimapa (cero librerias externas)
+local MINIMAP_SHAPES = {
+	["ROUND"]                 = { true, true, true, true },
+	["SQUARE"]                = { false, false, false, false },
+	["CORNER-TOPLEFT"]        = { false, false, false, true },
+	["CORNER-TOPRIGHT"]       = { false, false, true, false },
+	["CORNER-BOTTOMLEFT"]     = { false, true, false, false },
+	["CORNER-BOTTOMRIGHT"]    = { true, false, false, false },
+	["SIDE-LEFT"]             = { false, true, false, true },
+	["SIDE-RIGHT"]            = { true, false, true, false },
+	["SIDE-TOP"]              = { false, false, true, true },
+	["SIDE-BOTTOM"]           = { true, true, false, false },
+	["TRICORNER-TOPLEFT"]     = { false, true, true, true },
+	["TRICORNER-TOPRIGHT"]    = { true, false, true, true },
+	["TRICORNER-BOTTOMLEFT"]  = { true, true, false, true },
+	["TRICORNER-BOTTOMRIGHT"] = { true, true, true, false },
+}
+
+local function UpdateMinimapButtonPosition()
+	if not minimapBtn or not _G.Minimap then return end
+	local db = NS:EnsureDB()
+	local mm = db.minimap
+	local angle = math.rad(mm and mm.angle or 220)
+	local cosA, sinA = math.cos(angle), math.sin(angle)
+	local q = 1
+	if cosA < 0 then q = q + 1 end
+	if sinA > 0 then q = q + 2 end
+	local r = (_G.Minimap.GetWidth and ((_G.Minimap:GetWidth() or 140) * 0.5 + 10)) or 80
+	if r < 75 then r = 80 end
+	local shape = (_G.GetMinimapShape and _G.GetMinimapShape()) or "ROUND"
+	local quad = MINIMAP_SHAPES[shape] or MINIMAP_SHAPES.ROUND
+	local x, y
+	if quad[q] then
+		x, y = cosA * r, sinA * r
+	else
+		local diag = math.sqrt(2 * (r * r)) - 10
+		x = math.max(-r, math.min(cosA * diag, r))
+		y = math.max(-r, math.min(sinA * diag, r))
+	end
+	minimapBtn:ClearAllPoints()
+	minimapBtn:SetPoint("CENTER", _G.Minimap, "CENTER", x, y)
+end
+
+local function ShowMinimapTooltip(btn)
+	if not GameTooltip then return end
+	local db = NS:EnsureDB()
+	local L = NS.L
+	local st = NS:ComputeStats()
+	local theme = NS:GetTheme()
+	local w = st.weekly
+	local state, mapName, elapsed = "idle", "", 0
+	if NS.GetLivePrimaryStatus then
+		state, mapName, elapsed = NS:GetLivePrimaryStatus()
+	end
+
+	GameTooltip:SetOwner(btn, "ANCHOR_LEFT")
+	GameTooltip:ClearLines()
+	GameTooltip:AddLine("|cff" .. theme.classHex .. "Warlord|r|cffffcc33Rank|r v" .. NS.VERSION .. " · " .. theme.className)
+	local rankTitle = (db.rankNumber or 0) > 0 and string.format(L.RANK_FMT, db.rankNumber, db.rankName or "") or L.RANK_UNKNOWN
+	GameTooltip:AddDoubleLine(L.TT_CUR, rankTitle, 0.8, 0.8, 0.8, 1, 0.84, 0.28)
+	GameTooltip:AddDoubleLine(L.NEXT_RANK .. ":", string.format("%d / %d", st.rankCur, st.rankMax), 0.8, 0.8, 0.8, 1, 1, 1)
+	GameTooltip:AddDoubleLine(L.WEEKLY_CAP .. ":", string.format("%d / %d (%.0f%%)", st.totalPts, st.weeklyCap, (st.totalPts * 100 / math.max(1, st.weeklyCap))), 0.8, 0.8, 0.8, 0.45, 0.90, 1.0)
+	GameTooltip:AddDoubleLine(L.R14_GOAL .. ":", string.format("%d / %d (%d %s)", st.totalPts, st.r14Target, st.r14.bgs, L.BG_SHORT), 0.8, 0.8, 0.8, 1, 0.88, 0.45)
+	GameTooltip:AddDoubleLine(L.HK_LIFETIME, string.format("%s (%s %s)", NS.FormatNumber(st.hkLifetime), L.TODAY_SHORT, NS.FormatNumber(st.hkToday)), 0.8, 0.8, 0.8, 1, 0.86, 0.30)
+
+	if state == "confirm" then
+		GameTooltip:AddDoubleLine(L.TT_POP_READY, mapName .. " (" .. NS.FormatMMSS(elapsed) .. ")", 0.8, 0.8, 0.8, 1, 0.84, 0.16)
+	elseif state == "active" then
+		GameTooltip:AddDoubleLine(L.TT_IN_BG .. ":", mapName .. " (" .. NS.FormatMMSS(elapsed) .. ")", 0.8, 0.8, 0.8, 0.98, 0.42, 0.34)
+	elseif state == "queued" then
+		GameTooltip:AddDoubleLine(L.TT_IN_QUEUE .. ":", mapName .. " (" .. NS.FormatMMSS(elapsed) .. ")", 0.8, 0.8, 0.8, 0.40, 0.85, 1.0)
+	end
+
+	local wStr = (w.ready > 0 and string.format("|cff44ee66%d %s|r", w.ready, L.WEEKLY_TT_READY_TAG))
+		or (w.unpicked > 0 and string.format("|cffff9933%s (%d/%d)|r", L.EMB_WEEKLY_MISSING, w.completed, w.target))
+		or string.format("%d/%d (%s %s)", w.completed, w.target, L.RESET_SHORT, NS.FormatResetCountdown(w.secUntilReset))
+	GameTooltip:AddDoubleLine(L.WEEKLY_TT_STATE, wStr, 0.8, 0.8, 0.8, 1, 1, 1)
+
+	GameTooltip:AddLine(" ")
+	GameTooltip:AddLine(L.TT_MM_LEFT, 0.55, 0.85, 1.0)
+	GameTooltip:AddLine(L.TT_MM_SHIFT, 0.55, 0.85, 1.0)
+	GameTooltip:AddLine(L.TT_MM_RIGHT, 0.55, 0.85, 1.0)
+	GameTooltip:AddLine(L.TT_MM_DRAG, 0.72, 0.74, 0.78)
+	GameTooltip:Show()
+end
+
+function NS:UpdateMinimapBadge()
+	if not minimapBtn or not minimapBtn.dot then return end
+	local state = self.GetLivePrimaryStatus and self:GetLivePrimaryStatus() or "idle"
+	local w = self:GetWeeklySummary()
+	local shouldPulse = false
+	if state == "confirm" or w.ready > 0 then
+		SetSolidColor(minimapBtn.dot, 1.0, 0.84, 0.16, 1)
+		minimapBtn.dot:Show()
+		shouldPulse = true
+	elseif state == "active" then
+		SetSolidColor(minimapBtn.dot, 0.96, 0.30, 0.24, 1)
+		minimapBtn.dot:Show()
+	elseif state == "queued" then
+		SetSolidColor(minimapBtn.dot, 0.25, 0.80, 1.0, 1)
+		minimapBtn.dot:Show()
+	elseif w.unpicked > 0 then
+		SetSolidColor(minimapBtn.dot, 1.0, 0.58, 0.12, 1)
+		minimapBtn.dot:Show()
+	else
+		minimapBtn.dot:Hide()
+	end
+
+	if minimapBtn.dotPulse then
+		if shouldPulse then
+			minimapBtn.dotPulse:Play()
+		else
+			minimapBtn.dotPulse:Stop()
+			minimapBtn.dot:SetAlpha(1)
+		end
+	end
+end
+
+function NS:UpdateMinimapButton()
+	if not minimapBtn then return end
+	local db = self:EnsureDB()
+	local theme = self:GetTheme()
+	if db.minimap and db.minimap.hide then
+		minimapBtn:Hide()
+		return
+	end
+	local rankIcon = self:GetRankIconPath(db.rankNumber)
+	local validRank = rankIcon and (type(_G.GetFileIDFromPath) ~= "function" or _G.GetFileIDFromPath(rankIcon))
+	minimapBtn.icon:SetTexture(validRank and rankIcon or theme.crestFallback)
+	if not minimapBtn.icon:GetTexture() then
+		minimapBtn.icon:SetTexture(theme.crestFallback)
+	end
+	UpdateMinimapButtonPosition()
+	self:UpdateMinimapBadge()
+	minimapBtn:Show()
+end
+
+local function CreateMinimapButton(theme)
+	if minimapBtn or not _G.Minimap then return end
+	local b = CreateFrame("Button", "WarlordRankMinimapButton", _G.Minimap)
+	b:SetSize(31, 31)
+	b:SetFrameStrata("MEDIUM")
+	b:SetFrameLevel(8)
+	b:SetHighlightTexture("Interface\\Minimap\\UI-Minimap-ZoomButton-Highlight", "ADD")
+	b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	b:RegisterForDrag("LeftButton")
+
+	local bg = b:CreateTexture(nil, "BACKGROUND")
+	bg:SetSize(20, 20)
+	bg:SetPoint("CENTER")
+	bg:SetTexture("Interface\\Minimap\\UI-Minimap-Background")
+
+	local icon = b:CreateTexture(nil, "ARTWORK")
+	icon:SetSize(18, 18)
+	icon:SetPoint("CENTER")
+	icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	icon:SetTexture(theme.crestFallback)
+	if b.CreateMaskTexture and icon.AddMaskTexture then
+		local mask = b:CreateMaskTexture()
+		mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+		mask:SetAllPoints(icon)
+		icon:AddMaskTexture(mask)
+	end
+
+	local ring = b:CreateTexture(nil, "OVERLAY")
+	ring:SetSize(53, 53)
+	ring:SetPoint("TOPLEFT")
+	ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
+
+	local dot = b:CreateTexture(nil, "OVERLAY", nil, 2)
+	dot:SetSize(7, 7)
+	dot:SetPoint("BOTTOMRIGHT", -4, 4)
+	dot:Hide()
+
+	b:SetScript("OnDragStart", function(selfBtn)
+		selfBtn:LockHighlight()
+		selfBtn:SetScript("OnUpdate", function()
+			local mx, my = _G.Minimap:GetCenter()
+			local cx, cy = GetCursorPosition()
+			local scale = _G.Minimap:GetEffectiveScale() or 1
+			if mx and my and cx and cy then
+				local db = NS:EnsureDB()
+				db.minimap = db.minimap or { hide = false, angle = 220 }
+				db.minimap.angle = math.deg(math.atan2((cy / scale) - my, (cx / scale) - mx))
+				UpdateMinimapButtonPosition()
+			end
+		end)
+	end)
+
+	b:SetScript("OnDragStop", function(selfBtn)
+		selfBtn:UnlockHighlight()
+		selfBtn:SetScript("OnUpdate", nil)
+	end)
+
+	b:SetScript("OnClick", function(_, mouseBtn)
+		local db = NS:EnsureDB()
+		if mouseBtn == "RightButton" then
+			if NS.SyncCharacterPvPStats then NS:SyncCharacterPvPStats() end
+			if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
+			if NS.ScanPvPUI then
+				local ok = NS:ScanPvPUI(true)
+				if ok then
+					NS.Print(string.format("%s R%d (%d/%d) | Total %d/%d (+%d cap)",
+						NS.L.SCAN_OK, db.rankNumber or 0, db.rankCurrent or 0, db.rankMax or 0, db.totalPoints or 0, db.weeklyCap or 0, db.weeklyCapIncrease or 0))
+				else
+					NS.Print(NS.L.SCAN_NONE)
+				end
+			end
+		elseif IsShiftKeyDown and IsShiftKeyDown() then
+			db.docked = not db.docked
+			db.shown = true
+			NS:UpdateDockLayout()
+			NS:RefreshUI()
+			NS.Print(db.docked and NS.L.DOCK_ON or NS.L.DOCK_OFF)
+		else
+			NS:ToggleUI()
+		end
+	end)
+
+	b:SetScript("OnEnter", function(selfBtn) ShowMinimapTooltip(selfBtn) end)
+	b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+
+	b.icon = icon
+	b.dot = dot
+	b.dotPulse = MakePulseAnim(dot, 0.25, 1.0, 0.55)
+	minimapBtn = b
+end
+
+function NS:InitUI()
+	if self.frame then return end
+	local db = self:EnsureDB()
+	local L = self.L
+	local theme = self:GetTheme()
+	local ac, bd, hd, gl, fc = theme.accent, theme.border, theme.header, theme.glow, theme.factionColor
+
+	local f = CreateFrame("Frame", "WarlordRankFrame", UIParent)
+	f:SetSize(WIN_W, EXPANDED_H)
+	f:SetFrameStrata("MEDIUM")
+	f:SetClampedToScreen(true)
+	f:SetMovable(true)
+	f:EnableMouse(true)
+	f:RegisterForDrag("LeftButton")
+	ApplyCardBackdrop(f, { 0.05, 0.055, 0.085, 0.96 }, { 0.025, 0.028, 0.045, 0.98 }, bd, 0.92)
+	if f.SetClipsChildren then f:SetClipsChildren(true) end
+
+	-- Fade-in suave al abrir
+	if f.CreateAnimationGroup then
+		local fadeIn = f:CreateAnimationGroup()
+		local alphaAnim = fadeIn:CreateAnimation("Alpha")
+		alphaAnim:SetFromAlpha(0.15)
+		alphaAnim:SetToAlpha(1.0)
+		alphaAnim:SetDuration(0.14)
+		f:SetScript("OnShow", function() fadeIn:Play() end)
+	end
+
+	f:SetScript("OnDragStart", function(selfFrame)
+		if not db.docked then selfFrame:StartMoving() end
+	end)
+	f:SetScript("OnDragStop", function(selfFrame)
+		if db.docked then return end
+		selfFrame:StopMovingOrSizing()
+		local p, _, rp, x, y = selfFrame:GetPoint()
+		db.pos = { point = p or "CENTER", relPoint = rp or "CENTER", x = math.floor((x or 0) + 0.5), y = math.floor((y or 0) + 0.5) }
+	end)
+	f:SetScript("OnEnter", function(selfFrame) ShowTooltip(selfFrame) end)
+	f:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+
+	-- Cabecera moderna con gradiente de clase y filete dorado
+	local topAccent = f:CreateTexture(nil, "ARTWORK", nil, 2)
+	topAccent:SetPoint("TOPLEFT", 1, -1)
+	topAccent:SetPoint("TOPRIGHT", -1, -1)
+	topAccent:SetHeight(2)
+	ApplyGradient(topAccent, "HORIZONTAL", ac[1], ac[2], ac[3], 1, 0.96, 0.78, 0.28, 1)
+
+	local headerBg = f:CreateTexture(nil, "BACKGROUND", nil, 2)
+	headerBg:SetPoint("TOPLEFT", 1, -3)
+	headerBg:SetPoint("TOPRIGHT", -1, -3)
+	headerBg:SetHeight(45)
+	ApplyGradient(headerBg, "VERTICAL", 0.03, 0.035, 0.055, 0.98, hd[1] * 1.25, hd[2] * 1.25, hd[3] * 1.25, 0.98)
+
+	local divider = f:CreateTexture(nil, "ARTWORK", nil, 2)
+	divider:SetPoint("TOPLEFT", 1, -48)
+	divider:SetPoint("TOPRIGHT", -1, -48)
+	divider:SetHeight(1)
+	ApplyGradient(divider, "HORIZONTAL", bd[1], bd[2], bd[3], 0.95, 0.72, 0.56, 0.24, 0.95)
+
+	-- Crest circular con mascara + halo oro/clase
+	local crestFrame = CreateFrame("Frame", nil, f)
+	crestFrame:SetSize(32, 32)
+	crestFrame:SetPoint("TOPLEFT", 9, -9)
+	ApplyCardBackdrop(crestFrame, { 0.04, 0.04, 0.07, 0.96 }, { 0.015, 0.015, 0.03, 0.98 }, { 0.74, 0.58, 0.24 }, 0.95)
+
+	local crestTex = crestFrame:CreateTexture(nil, "ARTWORK")
+	crestTex:SetPoint("TOPLEFT", 2, -2)
+	crestTex:SetPoint("BOTTOMRIGHT", -2, 2)
+	crestTex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	if crestFrame.CreateMaskTexture and crestTex.AddMaskTexture then
+		local mask = crestFrame:CreateMaskTexture()
+		mask:SetTexture("Interface\\CharacterFrame\\TempPortraitAlphaMask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+		mask:SetAllPoints(crestTex)
+		crestTex:AddMaskTexture(mask)
+	end
+
+	local factionDot = crestFrame:CreateTexture(nil, "OVERLAY")
+	factionDot:SetSize(7, 7)
+	factionDot:SetPoint("BOTTOMRIGHT", -1, 1)
+	SetSolidColor(factionDot, fc[1], fc[2], fc[3], 1)
+
+	-- Controles de cabecera
+	local closeBtn = MakeFlatButton(f, 18, 18, "x", theme)
+	closeBtn:SetPoint("TOPRIGHT", -8, -8)
+	closeBtn:SetScript("OnClick", function()
+		db.shown = false
+		NS:UpdateDockLayout()
+	end)
+
+	local collapseBtn = MakeFlatButton(f, 18, 18, "-", theme)
+	collapseBtn:SetPoint("RIGHT", closeBtn, "LEFT", -3, 0)
+	collapseBtn:SetScript("OnClick", function()
+		db.collapsed = not db.collapsed
+		NS:RefreshUI()
+	end)
+
+	local dockBtn = MakeFlatButton(f, 18, 18, "F", theme)
+	dockBtn:SetPoint("RIGHT", collapseBtn, "LEFT", -3, 0)
+	dockBtn:SetScript("OnClick", function()
+		db.docked = not db.docked
+		db.shown = true
+		NS:UpdateDockLayout()
+		NS:RefreshUI()
+		NS.Print(db.docked and L.DOCK_ON or L.DOCK_OFF)
+	end)
+	dockBtn:SetScript("OnEnter", function(btn)
+		local Lc = NS.L
+		GameTooltip:SetOwner(btn, "ANCHOR_TOP")
+		GameTooltip:SetText(Lc.TT_CUR_MODE .. " " .. (db.docked and Lc.DOCKED_TAG or Lc.FLOAT_TAG))
+		GameTooltip:AddLine(Lc.TT_DOCK_CLICK, 0.85, 0.85, 0.85, true)
+		GameTooltip:Show()
+	end)
+	dockBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+	local scanBtn = MakeFlatButton(f, 18, 18, "S", theme, true)
+	scanBtn:SetPoint("RIGHT", dockBtn, "LEFT", -3, 0)
+	scanBtn:SetScript("OnClick", function()
+		if NS.SyncCharacterPvPStats then NS:SyncCharacterPvPStats() end
+		if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
+		if NS.ScanPvPUI then
+			local ok = NS:ScanPvPUI(true)
+			if not ok then NS.Print(NS.L.SCAN_NONE) end
+		end
+	end)
+	scanBtn:SetScript("OnEnter", function(btn)
+		GameTooltip:SetOwner(btn, "ANCHOR_TOP")
+		GameTooltip:SetText(NS.L.TT_SYNC_TIP)
+		GameTooltip:Show()
+	end)
+	scanBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+	local autoBadge = MakeText(f, "GameFontHighlightSmall", "RIGHT")
+	autoBadge:SetPoint("RIGHT", scanBtn, "LEFT", -5, 8)
+	autoBadge:SetWidth(46)
+	autoBadge:SetText(L.BADGE_AUTO)
+
+	local title = MakeText(f, "GameFontNormal", "LEFT")
+	title:SetPoint("TOPLEFT", crestFrame, "TOPRIGHT", 8, 0)
+	title:SetPoint("RIGHT", autoBadge, "LEFT", -2, 0)
+	title:SetText("|cff" .. theme.classHex .. "Warlord|r|cffffcc33Rank|r")
+
+	local hkBadge = MakeText(f, "GameFontHighlightSmall", "RIGHT")
+	hkBadge:SetPoint("RIGHT", scanBtn, "LEFT", -5, -9)
+	hkBadge:SetWidth(96)
+	hkBadge:SetTextColor(0.84, 0.88, 0.94)
+	hkBadge:SetText(L.HK_SHORT .. ": 0")
+
+	local hkHover = CreateFrame("Button", nil, f)
+	hkHover:SetAllPoints(hkBadge)
+	hkHover:EnableMouse(true)
+	hkHover:SetScript("OnEnter", function(hFrame) ShowHKTooltip(hFrame, "ANCHOR_TOP") end)
+	hkHover:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	hkHover:SetScript("OnClick", function()
+		db.activeTab = "history"
+		db.collapsed = false
+		NS:RefreshUI()
+	end)
+
+	local rankText = MakeText(f, "GameFontHighlightSmall", "LEFT")
+	rankText:SetPoint("TOPLEFT", crestFrame, "TOPRIGHT", 8, -16)
+	rankText:SetPoint("RIGHT", hkBadge, "LEFT", -4, 0)
+	rankText:SetText(L.RANK_UNKNOWN)
+
+	-- Contenedor del cuerpo + Barra segmentada de 3 pestañas
+	local body = CreateFrame("Frame", nil, f)
+	body:SetPoint("TOPLEFT", 0, -49)
+	body:SetPoint("BOTTOMRIGHT", 0, 0)
+
+	local tabBar = CreateFrame("Frame", nil, body)
+	tabBar:SetPoint("TOPLEFT", 12, -5)
+	tabBar:SetPoint("TOPRIGHT", -12, -5)
+	tabBar:SetHeight(23)
+
+	ui.tabButtons = {}
+	local tabDefs = {
+		{ key = "overview", label = L.TAB_OVERVIEW },
+		{ key = "history",  label = L.TAB_HISTORY },
+		{ key = "settings", label = L.TAB_SETTINGS },
+	}
+	local tabW = math.floor((WIN_W - 24 - 8) / 3)
+	for i = 1, 3 do
+		local td = tabDefs[i]
+		local b = MakeFlatButton(tabBar, tabW, 22, td.label, theme)
+		b:SetPoint("TOPLEFT", (i - 1) * (tabW + 4), 0)
+		local ind = b:CreateTexture(nil, "OVERLAY")
+		ind:SetPoint("BOTTOMLEFT", 1, 1)
+		ind:SetPoint("BOTTOMRIGHT", -1, 1)
+		ind:SetHeight(2)
+		ApplyGradient(ind, "HORIZONTAL", ac[1], ac[2], ac[3], 1, 0.96, 0.80, 0.30, 1)
+		b.ind = ind
+		b:SetScript("OnClick", function()
+			db.activeTab = td.key
+			NS:RefreshUI()
+		end)
+		ui.tabButtons[td.key] = b
+	end
+
+	local tabOverview = CreateFrame("Frame", nil, body)
+	tabOverview:SetPoint("TOPLEFT", 0, -32)
+	tabOverview:SetPoint("BOTTOMRIGHT", 0, 0)
+
+	local tabHistory = CreateFrame("Frame", nil, body)
+	tabHistory:SetPoint("TOPLEFT", 0, -32)
+	tabHistory:SetPoint("BOTTOMRIGHT", 0, 0)
+
+	local tabSettings = CreateFrame("Frame", nil, body)
+	tabSettings:SetPoint("TOPLEFT", 0, -32)
+	tabSettings:SetPoint("BOTTOMRIGHT", 0, 0)
+
+	BuildOverviewTab(tabOverview, theme, db)
+	BuildHistoryTab(tabHistory, theme)
+	BuildSettingsTab(tabSettings, theme, db)
+
+	ui.crestTex = crestTex
+	ui.autoBadge = autoBadge
+	ui.hkBadge = hkBadge
+	ui.collapseBtn = collapseBtn
+	ui.dockBtn = dockBtn
+	ui.rankText = rankText
+	ui.body = body
+	ui.tabOverview = tabOverview
+	ui.tabHistory = tabHistory
+	ui.tabSettings = tabSettings
+
+	self.frame = f
+	CreateMinimapButton(theme)
+	self:UpdateDockLayout()
+	self:RefreshUI()
+	self:UpdateMinimapButton()
+
+	dockMonitor:SetScript("OnUpdate", function(_, elapsed)
+		dockTick = dockTick + elapsed
+		if dockTick < 0.65 then return end
+		dockTick = 0
+		WatchPvPFrames()
+
+		local dbCur = NS:EnsureDB()
+		local anchor, offX, offY = FindPvPAnchor()
+		local atlasSide = SafeShown(_G.AtlasLootPVPSidePanel) and _G.AtlasLootPVPSidePanel or nil
+		local target = atlasSide or anchor
+		local host = ResolveToggleHost()
+		local hostShown = SafeShown(host)
+
+		if dbCur.docked then
+			local shownNow = (anchor ~= nil and dbCur.shown ~= false)
+			if target ~= lastTarget or shownNow ~= lastShown or hostShown ~= lastHostShown
+				or (target and (offX ~= lastOffX or offY ~= lastOffY)) then
+				NS:UpdateDockLayout()
+			end
+		elseif hostShown ~= lastHostShown then
+			NS:UpdateDockLayout()
+		end
+	end)
+end

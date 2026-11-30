@@ -1,0 +1,33 @@
+## Interface: 16001, 30300
+## Title: |cffcc2222Warlord|r|cffffcc33Rank|r
+## Notes: PvP Rank 14 tracker for WoW Forever: 3-tab UI, embedded PvP stats, career HKs, minimap icon and 7-language support.
+## Notes-esES: Rastreador PvP de Rango 14 para WoW Forever: UI en 3 pestañas, integrado en JcJ, HK totales, minimapa y multidioma.
+## Notes-esMX: Rastreador PvP de Rango 14 para WoW Forever: UI en 3 pestañas, integrado en JcJ, HK totales, minimapa y multidioma.
+## Notes-ptBR: Rastreador JxJ Ranque 14 para WoW Forever: 3 abas, integrado no JxJ, HK totais e multilíngue.
+## Notes-deDE: PvP Rang 14 Tracker für WoW Forever: 3-Tab-UI, im PvP integriert, Gesamt-ES und mehrsprachig.
+## Notes-frFR: Suivi JcJ Rang 14 pour WoW Forever : interface 3 onglets, intégré au JcJ, VH totales et multilingue.
+## Notes-ruRU: Трекер PvP 14 ранга для WoW Forever: 3 вкладки, интеграция в PvP, общие ПП и мультиязычность.
+## Notes-zhCN: WoW Forever R14 军阶追踪器：3标签面板、嵌入PvP界面、生涯击杀统计与多语言支持。
+## Author: Deathztalker (John Matias Ortiz Peñailillo)
+## Version: 4.1.0
+## IconTexture: Interface\Icons\INV_BannerPVP_01
+## Category-enUS: PvP
+## Category-esES: JcJ
+## Category-esMX: JcJ
+## Category-ptBR: JxJ
+## Category-deDE: PvP
+## Category-frFR: JcJ
+## Category-ruRU: PvP
+## Category-zhCN: PvP
+## X-Character: Augustø Pynøchet (Shaman Lv 60)
+## X-BattleTag: Deathztalker#1444
+## X-Website: https://github.com/deathztalker/WarlordRank
+## X-License: MIT
+## SavedVariablesPerCharacter: WarlordRankDB
+
+Core.lua
+Locale.lua
+Scanner.lua
+BattlegroundTracker.lua
+UI.lua
+EmbedPvP.lua
