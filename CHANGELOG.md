@@ -1,5 +1,15 @@
 # Changelog
 
+## v4.3.0
+- **Exact WoW Forever 14-Rank Progression Table (`24,750` Rank Points):**
+  - Replaced the linear `750 + rank * 150` fallback (which summed to `24,150`) with the exact verified WoW Forever 14-rank table summing to **exact `24,750` points**, including the higher late-rank steps (`R10->R11 = 2,350`, `R11->R12 = 2,500`, `R12->R13 = 2,650`, `R13->R14 = 3,000`), cumulative milestones, and weekly season cap schedule (`SEASON_CAPS`).
+  - Added `GetRankFromTotalPoints()` and `SyncRankFromTotalPoints()` so `rankNumber`, `rankCurrent`, and `rankMax` synchronize accurately from `totalPoints` (while live Blizzard PvP UI scans continue to take priority and cache per-rank requirements).
+  - Added `/wr ranks` (and `/wr rangos`) to print the complete Rank 1–14 point table in chat with your current rank highlighted, plus next cumulative milestone & unlock week in the `Next Rank` tooltip.
+- **Dynamic Per-Quest Rank Point Detection (`250p`, `500p`, `750p`, `1000p`, `1500p`, etc.):**
+  - Removed the hardcoded `500p` reward assumption across `Core.lua`, `Scanner.lua`, `UI.lua`, `EmbedPvP.lua`, and `Locale.lua`.
+  - Added 4-tier per-quest Rank Point extraction: quest log currency APIs (`C_QuestLog.GetQuestRewardCurrencies`, `C_QuestInfoSystem`, `GetQuestLogRewardCurrencyInfo`), reputation reward APIs (`C_QuestLog.GetQuestRewardReputations` for Faction `2800`), cached quest hyperlink tooltips (`C_TooltipInfo.GetHyperlink`), and live quest-giver / turn-in window inspection (`QUEST_DETAIL`, `QUEST_PROGRESS`, `QUEST_COMPLETE`) + chat reward learning.
+  - Added `TrySyncFromReputationAPI()` for WoW Forever Faction ID `2800` (`Puntos de rango JcJ`) and `CHAT_MSG_COMBAT_FACTION_CHANGE` tracking with cross-event deduplication.
+
 ## v4.2.1
 - **Official Rebrand: WarlordRank Forever:**
   - Updated addon title, panel headers, chat prefix, tooltips, and localized strings to **WarlordRank Forever** (while keeping the `WarlordRank/` folder, `WarlordRankDB` SavedVariables, and `/wr` commands 100% compatible).

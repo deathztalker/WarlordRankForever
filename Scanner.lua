@@ -74,7 +74,16 @@ local QUEST_KEYWORDS = {
 	"зов к оружию",
 	"荣誉战场",
 	"战斗的召唤",
+	"travesia de temporada",
+	"season's journey",
+	"seasons journey",
+	"jornada da temporada",
+	"saisonreise",
+	"periple saisonnier",
 }
+
+local questTooltipCache = {}
+local lastChatGainPts, lastChatGainAt, lastChatGainEvent = 0, 0, nil
 
 local ACCENT_MAP = {
 	["\195\161"] = "a", ["\195\160"] = "a", ["\195\164"] = "a", ["\195\162"] = "a", ["\195\163"] = "a",
@@ -92,6 +101,7 @@ local function FoldLatin(str)
 	if type(str) ~= "string" then return "" end
 	return (string.gsub(str, "\195[\128-\191]", ACCENT_MAP))
 end
+NS.FoldLatin = FoldLatin
 
 local function SafeRegisterEvent(frame, eventName)
 	if frame and frame.RegisterEvent and eventName then
@@ -110,6 +120,45 @@ local function NormalizeText(raw)
 	s = string.gsub(s, "^%s+", "")
 	s = string.gsub(s, "%s+$", "")
 	return s
+end
+
+function NS.IsRankPointsCurrencyName(rawName)
+	if not NS.IsPlain(rawName) or type(rawName) ~= "string" or rawName == "" then return false end
+	local name = string.lower(FoldLatin(rawName))
+	return string.find(name, "puntos de rango", 1, true) ~= nil
+		or string.find(name, "rank points", 1, true) ~= nil
+		or string.find(name, "pontos de classificacao", 1, true) ~= nil
+		or string.find(name, "pontos de ranque", 1, true) ~= nil
+		or string.find(name, "rangpunkte", 1, true) ~= nil
+		or string.find(name, "points de rang", 1, true) ~= nil
+		or string.find(name, "очки ранга", 1, true) ~= nil
+		or string.find(rawName, "军阶点数", 1, true) ~= nil
+end
+
+function NS.ParseRankPointsFromText(rawText)
+	if not NS.IsPlain(rawText) or type(rawText) ~= "string" or rawText == "" then return nil end
+	local norm = NormalizeText(rawText)
+	local low = string.lower(FoldLatin(norm))
+	local numStr = string.match(low, "puntos? de rango[^%d]*aumentado en%s*(%d[%d%.,]*)")
+		or string.match(low, "reputation with pvp rank points[^%d]*increased by%s*(%d[%d%.,]*)")
+		or string.match(low, "pvp rank points[^%d]*increased by%s*(%d[%d%.,]*)")
+		or string.match(low, "(%d[%d%.,]*)%s*puntos? de rango")
+		or string.match(low, "puntos? de rango[^%d]*x?(%d[%d%.,]*)")
+		or string.match(low, "(%d[%d%.,]*)%s*rank points?")
+		or string.match(low, "rank points?[^%d]*x?(%d[%d%.,]*)")
+		or string.match(low, "(%d[%d%.,]*)%s*pontos? de classificacao")
+		or string.match(low, "(%d[%d%.,]*)%s*pontos? de ranque")
+		or string.match(low, "(%d[%d%.,]*)%s*rangpunkte")
+		or string.match(low, "(%d[%d%.,]*)%s*points? de rang")
+		or string.match(low, "(%d[%d%.,]*)%s*очк[^%d]*ранга")
+		or string.match(norm, "(%d[%d%.,]*)%s*军阶点数")
+		or string.match(norm, "军阶点数[^%d]*(%d[%d%.,]*)")
+	if not numStr then return nil end
+	local pts = NS.ParseNumber(numStr)
+	if pts and pts > 0 then
+		return pts
+	end
+	return nil
 end
 
 local function SafeIsShown(f)
@@ -296,7 +345,7 @@ function NS:SyncCharacterPvPStats()
 		if self.GetExpectedRankMax then
 			expMax, verified = self:GetExpectedRankMax(db.rankNumber)
 		else
-			expMax, verified = (db.rankNumber >= 14 and 0 or (750 + db.rankNumber * 150)), false
+			expMax, verified = 750, false
 		end
 		if expMax and expMax > 0 and (db.rankMax ~= expMax or db.rankMaxRank ~= db.rankNumber) then
 			db.rankMax = expMax
@@ -430,17 +479,7 @@ function NS:TrySyncFromCurrencyAPI()
 	local function applyCurrencyInfo(info, cid)
 		if not info or not self.IsPlain(info) or type(info) ~= "table" then return false end
 		local rawName = self.IsPlain(info.name) and type(info.name) == "string" and info.name or ""
-		local name = rawName ~= "" and string.lower(FoldLatin(rawName)) or ""
-		if name == "" then return false end
-		local isRankPoints = string.find(name, "puntos de rango", 1, true)
-			or string.find(name, "rank points", 1, true)
-			or string.find(name, "pontos de classificacao", 1, true)
-			or string.find(name, "pontos de ranque", 1, true)
-			or string.find(name, "rangpunkte", 1, true)
-			or string.find(name, "points de rang", 1, true)
-			or string.find(name, "очки ранга", 1, true)
-			or string.find(rawName, "军阶点数", 1, true)
-		if not isRankPoints then return false end
+		if not self.IsRankPointsCurrencyName(rawName) then return false end
 
 		if cid and cid > 0 and db.rankCurrencyID ~= cid then
 			db.rankCurrencyID = cid
@@ -452,11 +491,10 @@ function NS:TrySyncFromCurrencyAPI()
 
 		local bestTot = (earned and earned > 0 and (not qty or earned >= qty)) and earned or qty
 		if bestTot and bestTot > 0 and db.totalPoints ~= bestTot then
-			local oldTot = db.totalPoints or 0
 			db.totalPoints = bestTot
 			updated = true
-			if bestTot > oldTot and (((time and time()) or 0) - (db.lastRankScanAt or 0) > 2) and self.AdvanceRankPoints then
-				self:AdvanceRankPoints(bestTot - oldTot)
+			if self.SyncRankFromTotalPoints then
+				self:SyncRankFromTotalPoints(false)
 			end
 		end
 		if maxQty and maxQty >= 1000 and db.weeklyCap ~= maxQty then
@@ -504,6 +542,79 @@ function NS:TrySyncFromCurrencyAPI()
 	return updated
 end
 
+-- Sonda segura a Faction ID 2800 ("Puntos de rango JcJ") via API de Reputacion / Friendship
+function NS:TrySyncFromReputationAPI()
+	local db = self:EnsureDB()
+	local fid = self.RANK_FACTION_ID or 2800
+	local standing, reacMin, nextThresh = nil, nil, nil
+	local maxTarget = tonumber(db.r14Target) or self.R14_TARGET or 24750
+
+	if _G.C_GossipInfo and type(_G.C_GossipInfo.GetFriendshipReputation) == "function" then
+		local okF, info = pcall(_G.C_GossipInfo.GetFriendshipReputation, fid)
+		if okF and self.IsPlain(info) and type(info) == "table" then
+			if self.IsPlain(info.standing) and type(info.standing) == "number" and info.standing > 0 then
+				standing = info.standing
+			end
+			if self.IsPlain(info.reactionThreshold) and type(info.reactionThreshold) == "number" then
+				reacMin = info.reactionThreshold
+			end
+			if self.IsPlain(info.nextThreshold) and type(info.nextThreshold) == "number" then
+				nextThresh = info.nextThreshold
+			end
+		end
+	end
+
+	if not standing and _G.C_Reputation and type(_G.C_Reputation.GetFactionDataByID) == "function" then
+		local okR, data = pcall(_G.C_Reputation.GetFactionDataByID, fid)
+		if okR and self.IsPlain(data) and type(data) == "table" then
+			local val = self.IsPlain(data.currentStanding) and type(data.currentStanding) == "number" and data.currentStanding or nil
+			if val and val > 0 then
+				standing = val
+			end
+		end
+	elseif not standing and type(_G.GetFactionInfoByID) == "function" then
+		local okG, _, _, _, _, _, barValue = pcall(_G.GetFactionInfoByID, fid)
+		if okG and self.IsPlain(barValue) and type(barValue) == "number" and barValue > 0 then
+			standing = barValue
+		end
+	end
+
+	if not standing or standing <= 0 or standing > maxTarget then
+		return false
+	end
+
+	local updated = false
+	if standing >= (db.totalPoints or 0) or (db.totalPoints or 0) == 0 then
+		if db.totalPoints ~= standing then
+			db.totalPoints = standing
+			updated = true
+			if self.SyncRankFromTotalPoints then
+				self:SyncRankFromTotalPoints(false)
+			end
+		end
+	end
+
+	if reacMin and nextThresh and nextThresh > reacMin then
+		local span = nextThresh - reacMin
+		if span >= 500 and span <= 4000 and standing >= reacMin then
+			local cur = standing - reacMin
+			local nowSec = (time and time()) or 0
+			if (nowSec - (db.lastRankScanAt or 0)) > 2 and (db.rankCurrent ~= cur or db.rankMax ~= span) then
+				db.rankCurrent = cur
+				db.rankMax = span
+				updated = true
+			end
+		end
+	end
+
+	if updated then
+		db.lastScanAt = (time and time()) or db.lastScanAt or 0
+		self:Debug(string.format("Sync Faction %d: Total %d (R%d %d/%d)", fid, db.totalPoints or 0, db.rankNumber or 0, db.rankCurrent or 0, db.rankMax or 0))
+		if self.RefreshUI then self:RefreshUI() end
+	end
+	return updated
+end
+
 local function MatchesPvPQuestTitle(title, questID, db)
 	if questID and db and db.knownWeeklyQuests and db.knownWeeklyQuests[questID] then
 		return true
@@ -516,6 +627,203 @@ local function MatchesPvPQuestTitle(title, questID, db)
 		end
 	end
 	return false
+end
+
+local function CheckCurrencyEntryForRank(entry, rankCurrencyID)
+	if not NS.IsPlain(entry) or type(entry) ~= "table" then return nil end
+	local cid = NS.IsPlain(entry.currencyID) and tonumber(entry.currencyID) or nil
+	local cname = NS.IsPlain(entry.name) and entry.name or nil
+	if (rankCurrencyID and cid and cid == rankCurrencyID) or NS.IsRankPointsCurrencyName(cname) then
+		local amt = (NS.IsPlain(entry.totalRewardAmount) and tonumber(entry.totalRewardAmount))
+			or (NS.IsPlain(entry.quantity) and tonumber(entry.quantity))
+			or (NS.IsPlain(entry.amount) and tonumber(entry.amount))
+		if amt and amt > 0 then
+			return amt
+		end
+	end
+	return nil
+end
+
+-- Deteccion dinamica de puntos de rango por mision (250p, 500p, 750p, 1000p, 1500p, etc.)
+local function ExtractQuestRankReward(questID, questIdx)
+	questID = tonumber(questID)
+	local db = NS:EnsureDB()
+	local rankCID = db.rankCurrencyID
+	local fid = NS.RANK_FACTION_ID or 2800
+
+	-- Tier 1a: C_QuestLog.GetQuestRewardCurrencies
+	if questID and questID > 0 and _G.C_QuestLog and type(_G.C_QuestLog.GetQuestRewardCurrencies) == "function" then
+		local ok, list = pcall(_G.C_QuestLog.GetQuestRewardCurrencies, questID)
+		if ok and NS.IsPlain(list) and type(list) == "table" then
+			for i = 1, #list do
+				local amt = CheckCurrencyEntryForRank(list[i], rankCID)
+				if amt then return amt, true end
+			end
+		end
+	end
+
+	-- Tier 1b: C_QuestInfoSystem.GetQuestRewardCurrencies
+	if questID and questID > 0 and _G.C_QuestInfoSystem and type(_G.C_QuestInfoSystem.GetQuestRewardCurrencies) == "function" then
+		local ok, list = pcall(_G.C_QuestInfoSystem.GetQuestRewardCurrencies, questID)
+		if ok and NS.IsPlain(list) and type(list) == "table" then
+			for i = 1, #list do
+				local amt = CheckCurrencyEntryForRank(list[i], rankCID)
+				if amt then return amt, true end
+			end
+		end
+	end
+
+	-- Tier 1c: GetNumQuestLogRewardCurrencies / GetQuestLogRewardCurrencyInfo (pasando questID explicito sin alterar seleccion)
+	if questID and questID > 0 and type(_G.GetNumQuestLogRewardCurrencies) == "function" and type(_G.GetQuestLogRewardCurrencyInfo) == "function" then
+		local okN, numCur = pcall(_G.GetNumQuestLogRewardCurrencies, questID)
+		if okN and NS.IsPlain(numCur) and type(numCur) == "number" and numCur > 0 then
+			for i = 1, numCur do
+				local okC, cname, _, numItems, cid = pcall(_G.GetQuestLogRewardCurrencyInfo, i, questID)
+				if okC and ((rankCID and NS.IsPlain(cid) and tonumber(cid) == rankCID) or NS.IsRankPointsCurrencyName(cname)) then
+					local amt = NS.IsPlain(numItems) and tonumber(numItems) or nil
+					if amt and amt > 0 then
+						return amt, true
+					end
+				end
+			end
+		end
+	end
+
+	-- Tier 1d: C_QuestLog.GetQuestRewardReputations (Faccion 2800: Puntos de rango JcJ)
+	if questID and questID > 0 and _G.C_QuestLog and type(_G.C_QuestLog.GetQuestRewardReputations) == "function" then
+		local okR, reps = pcall(_G.C_QuestLog.GetQuestRewardReputations, questID)
+		if okR and NS.IsPlain(reps) and type(reps) == "table" then
+			for i = 1, #reps do
+				local r = reps[i]
+				if NS.IsPlain(r) and type(r) == "table" and tonumber(r.factionID) == fid then
+					local amt = NS.IsPlain(r.rewardAmount) and tonumber(r.rewardAmount) or nil
+					if amt and amt > 0 then
+						return amt, true
+					end
+				end
+			end
+		end
+	end
+
+	-- Tier 1e: Tooltip hyperlink fallback (en cache por sesion)
+	if questID and questID > 0 then
+		local cached = questTooltipCache[questID]
+		if cached == nil then
+			local foundPts = 0
+			if _G.C_TooltipInfo and type(_G.C_TooltipInfo.GetHyperlink) == "function" then
+				local okT, tt = pcall(_G.C_TooltipInfo.GetHyperlink, "quest:" .. tostring(questID))
+				if okT and NS.IsPlain(tt) and type(tt) == "table" and type(tt.lines) == "table" then
+					for li = 1, #tt.lines do
+						local line = tt.lines[li]
+						if type(line) == "table" then
+							local p1 = NS.ParseRankPointsFromText(line.leftText)
+							local p2 = NS.ParseRankPointsFromText(line.rightText)
+							if p1 and p1 > foundPts then foundPts = p1 end
+							if p2 and p2 > foundPts then foundPts = p2 end
+						end
+					end
+				end
+			end
+			questTooltipCache[questID] = foundPts
+			cached = foundPts
+		end
+		if cached and cached > 0 then
+			return cached, true
+		end
+	end
+
+	return nil, false
+end
+
+local function ScanFrameForRankPoints(root)
+	if not SafeIsShown(root) then return nil end
+	local best = nil
+	if root.GetRegions then
+		local ok, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12 = pcall(root.GetRegions, root)
+		if ok then
+			local regs = { r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12 }
+			for i = 1, #regs do
+				local txt = SafeGetText(regs[i])
+				if txt then
+					local pts = NS.ParseRankPointsFromText(txt)
+					if pts and pts > 0 and (not best or pts > best) then
+						best = pts
+					end
+				end
+			end
+		end
+	end
+	if root.GetChildren then
+		local ok, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10 = pcall(root.GetChildren, root)
+		if ok then
+			local ch = { c1, c2, c3, c4, c5, c6, c7, c8, c9, c10 }
+			for i = 1, #ch do
+				local sub = ScanFrameForRankPoints(ch[i])
+				if sub and (not best or sub > best) then
+					best = sub
+				end
+			end
+		end
+	end
+	return best
+end
+
+function NS:InspectOpenQuestRewards()
+	local qid = nil
+	if type(_G.GetQuestID) == "function" then
+		local okQ, val = pcall(_G.GetQuestID)
+		if okQ and self.IsPlain(val) then qid = tonumber(val) end
+	end
+	local title = nil
+	if type(_G.GetTitleText) == "function" then
+		local okT, val = pcall(_G.GetTitleText)
+		if okT and self.IsPlain(val) and type(val) == "string" and val ~= "" then title = val end
+	end
+
+	local pts = nil
+	local db = self:EnsureDB()
+	if type(_G.GetNumRewardCurrencies) == "function" and type(_G.GetQuestCurrencyInfo) == "function" then
+		local okN, numCur = pcall(_G.GetNumRewardCurrencies, qid)
+		if okN and self.IsPlain(numCur) and type(numCur) == "number" and numCur > 0 then
+			for i = 1, numCur do
+				local okC, cname, _, numItems, cid = pcall(_G.GetQuestCurrencyInfo, "reward", i)
+				if okC and ((db.rankCurrencyID and self.IsPlain(cid) and tonumber(cid) == db.rankCurrencyID) or self.IsRankPointsCurrencyName(cname)) then
+					local amt = self.IsPlain(numItems) and tonumber(numItems) or nil
+					if amt and amt > 0 then
+						pts = amt
+						break
+					end
+				end
+			end
+		end
+	end
+
+	if not pts and qid and qid > 0 then
+		local detPts = ExtractQuestRankReward(qid)
+		if detPts and detPts > 0 then
+			pts = detPts
+		end
+	end
+
+	if not pts then
+		pts = ScanFrameForRankPoints(_G.QuestInfoRewardsFrame)
+			or ScanFrameForRankPoints(_G.QuestFrameDetailPanel)
+			or ScanFrameForRankPoints(_G.QuestFrameRewardPanel)
+	end
+
+	if pts and pts > 0 and qid and qid > 0 then
+		self:SetKnownQuestMeta(qid, title, pts, true)
+		local list = db.activeWeeklyList or {}
+		for i = 1, #list do
+			if list[i].id == qid then
+				list[i].pts = pts
+				list[i].verified = true
+			end
+		end
+		self:Debug(string.format("Recompensa de mision inspeccionada: [%d] %s = +%dp", qid, tostring(title or "?"), pts))
+		self:MarkWeeklyDirty()
+		self:ScanWeeklyPvPQuests()
+	end
 end
 
 local function ExtractQuestProgress(questIdx, isComplete, questID)
@@ -581,15 +889,41 @@ local function ExtractQuestProgress(questIdx, isComplete, questID)
 	return ready, progText
 end
 
--- Escanea misiones semanales activas, completadas (por ID conocido) y calcula faltantes
+-- Escanea misiones semanales activas, completadas (por ID conocido) y calcula puntos reales por mision
 function NS:ScanWeeklyPvPQuests()
 	self:CheckWeeklyRollover()
 	local db = self:EnsureDB()
 
-	for qid, title in pairs(db.knownWeeklyQuests or {}) do
+	for qid, entry in pairs(db.knownWeeklyQuests or {}) do
+		local kTitle, kPts = NS.GetKnownQuestMeta(entry, "#" .. tostring(qid))
 		if SafeIsQuestFlaggedCompleted(qid) and not db.weeklyCompleted[qid] then
-			db.weeklyCompleted[qid] = { title = title, at = (time and time()) or 0 }
+			db.weeklyCompleted[qid] = { title = kTitle, pts = kPts, at = (time and time()) or 0 }
 		end
+	end
+
+	local function buildQuestEntry(qid, title, ready, progText, detPts, detVer)
+		local _, knownPts, knownVer = NS.GetKnownQuestMeta(qid and db.knownWeeklyQuests and db.knownWeeklyQuests[qid])
+		local pts, verified
+		if detVer and detPts and detPts > 0 then
+			pts, verified = detPts, true
+		elseif knownVer and knownPts and knownPts > 0 then
+			pts, verified = knownPts, true
+		elseif detPts and detPts > 0 then
+			pts, verified = detPts, false
+		else
+			pts, verified = (knownPts and knownPts > 0) and knownPts or self.QUEST_PTS, false
+		end
+		if qid and qid > 0 then
+			self:SetKnownQuestMeta(qid, title, pts, verified)
+		end
+		return {
+			id = qid,
+			title = title,
+			ready = ready,
+			progress = progText,
+			pts = pts,
+			verified = verified,
+		}
 	end
 
 	local activeList = {}
@@ -598,17 +932,12 @@ function NS:ScanWeeklyPvPQuests()
 		if okN and self.IsPlain(numEntries) and type(numEntries) == "number" then
 			for i = 1, numEntries do
 				local okQ, title, _, _, isHeader, _, isComplete, _, qid = pcall(GetQuestLogTitle, i)
-				if okQ and self.IsPlain(title) and not isHeader and MatchesPvPQuestTitle(title, qid, db) then
-					local ready, progText = ExtractQuestProgress(i, isComplete, qid)
-					if qid and qid > 0 then
-						db.knownWeeklyQuests[qid] = title
+				if okQ and self.IsPlain(title) and not isHeader then
+					local detPts, detVer = ExtractQuestRankReward(qid, i)
+					if (detPts and detPts > 0) or MatchesPvPQuestTitle(title, qid, db) then
+						local ready, progText = ExtractQuestProgress(i, isComplete, qid)
+						table.insert(activeList, buildQuestEntry(qid, title, ready, progText, detPts, detVer))
 					end
-					table.insert(activeList, {
-						id = qid,
-						title = title,
-						ready = ready,
-						progress = progText,
-					})
 				end
 			end
 		end
@@ -620,22 +949,15 @@ function NS:ScanWeeklyPvPQuests()
 				if okI and self.IsPlain(info) and type(info) == "table" and not info.isHeader then
 					local qid = info.questID
 					local title = info.title
-					if MatchesPvPQuestTitle(title, qid, db) then
+					local detPts, detVer = ExtractQuestRankReward(qid, i)
+					if (detPts and detPts > 0) or MatchesPvPQuestTitle(title, qid, db) then
 						local isComp = false
 						if _G.C_QuestLog.IsComplete and qid then
 							local okC, c = pcall(_G.C_QuestLog.IsComplete, qid)
 							if okC and self.IsPlain(c) then isComp = (c == true) end
 						end
 						local ready, progText = ExtractQuestProgress(i, isComp, qid)
-						if qid and qid > 0 then
-							db.knownWeeklyQuests[qid] = title
-						end
-						table.insert(activeList, {
-							id = qid,
-							title = title,
-							ready = ready,
-							progress = progText,
-						})
+						table.insert(activeList, buildQuestEntry(qid, title, ready, progText, detPts, detVer))
 					end
 				end
 			end
@@ -950,6 +1272,10 @@ local function ExtractFromStrings(db)
 			db.rankMaxRank = db.rankNumber
 			db.rankMaxVerified = true
 		end
+	elseif gotTotal and not gotRankPts and NS.SyncRankFromTotalPoints then
+		if NS:SyncRankFromTotalPoints(false) then
+			updated = true
+		end
 	end
 
 	if gotTotal or gotRankPts then
@@ -1037,6 +1363,9 @@ end
 function NS:ScanPvPUI(forceFull)
 	local db = self:EnsureDB()
 	local apiChanged = self:TrySyncFromCurrencyAPI()
+	if self:TrySyncFromReputationAPI() then
+		apiChanged = true
+	end
 
 	ResetScanBuffers()
 	CollectKnownPvPRoots()
@@ -1086,6 +1415,14 @@ function NS:DumpPvPUI()
 	if db.rankCurrencyID then
 		self.Print(string.format("  CurrencyID cache: %d | Total %d/%d", db.rankCurrencyID, db.totalPoints or 0, db.weeklyCap or 0))
 	end
+	local fid = self.RANK_FACTION_ID or 2800
+	if _G.C_GossipInfo and type(_G.C_GossipInfo.GetFriendshipReputation) == "function" then
+		local okF, finfo = pcall(_G.C_GossipInfo.GetFriendshipReputation, fid)
+		if okF and self.IsPlain(finfo) and type(finfo) == "table" and finfo.standing then
+			self.Print(string.format("  Faction %d: standing=%s | min=%s | next=%s",
+				fid, tostring(finfo.standing), tostring(finfo.reactionThreshold), tostring(finfo.nextThreshold)))
+		end
+	end
 
 	ResetScanBuffers()
 	CollectKnownPvPRoots()
@@ -1128,6 +1465,7 @@ local eventFrame = CreateFrame("Frame")
 SafeRegisterEvent(eventFrame, "CHAT_MSG_SYSTEM")
 SafeRegisterEvent(eventFrame, "CHAT_MSG_COMBAT_HONOR_GAIN")
 SafeRegisterEvent(eventFrame, "CHAT_MSG_CURRENCY")
+SafeRegisterEvent(eventFrame, "CHAT_MSG_COMBAT_FACTION_CHANGE")
 SafeRegisterEvent(eventFrame, "CURRENCY_DISPLAY_UPDATE")
 SafeRegisterEvent(eventFrame, "PLAYER_PVP_KILLS_CHANGED")
 SafeRegisterEvent(eventFrame, "PLAYER_PVP_RANK_CHANGED")
@@ -1139,38 +1477,39 @@ SafeRegisterEvent(eventFrame, "QUEST_LOG_UPDATE")
 SafeRegisterEvent(eventFrame, "QUEST_ACCEPTED")
 SafeRegisterEvent(eventFrame, "QUEST_REMOVED")
 SafeRegisterEvent(eventFrame, "QUEST_TURNED_IN")
+SafeRegisterEvent(eventFrame, "QUEST_DETAIL")
+SafeRegisterEvent(eventFrame, "QUEST_PROGRESS")
+SafeRegisterEvent(eventFrame, "QUEST_COMPLETE")
 
 eventFrame:SetScript("OnEvent", function(_, event, arg1)
-	if event == "CHAT_MSG_SYSTEM" or event == "CHAT_MSG_COMBAT_HONOR_GAIN" or event == "CHAT_MSG_CURRENCY" then
+	if event == "CHAT_MSG_SYSTEM" or event == "CHAT_MSG_COMBAT_HONOR_GAIN" or event == "CHAT_MSG_CURRENCY" or event == "CHAT_MSG_COMBAT_FACTION_CHANGE" then
 		if not NS.IsPlain(arg1) or type(arg1) ~= "string" then return end
-		local norm = NormalizeText(arg1)
-		local low = string.lower(FoldLatin(norm))
-		local numStr = string.match(low, "(%d[%d%.,]*)%s*puntos? de rango")
-			or string.match(low, "puntos? de rango[^%d]*x?(%d[%d%.,]*)")
-			or string.match(low, "(%d[%d%.,]*)%s*rank points?")
-			or string.match(low, "rank points?[^%d]*x?(%d[%d%.,]*)")
-			or string.match(low, "(%d[%d%.,]*)%s*pontos? de classificacao")
-			or string.match(low, "(%d[%d%.,]*)%s*pontos? de ranque")
-			or string.match(low, "(%d[%d%.,]*)%s*rangpunkte")
-			or string.match(low, "(%d[%d%.,]*)%s*points? de rang")
-			or string.match(low, "(%d[%d%.,]*)%s*очк[^%d]*ранга")
-			or string.match(norm, "(%d[%d%.,]*)%s*军阶点数")
-			or string.match(norm, "军阶点数[^%d]*(%d[%d%.,]*)")
-		if numStr then
-			local pts = NS.ParseNumber(numStr)
-			if pts and pts > 0 then
-				didAutoFullScanThisOpen = false
-				NS:AddChatPoints(pts)
-				NS:SyncCharacterPvPStats()
-				NS:TrySyncFromCurrencyAPI()
-				if IsPvPFrameShown() then NS:ScheduleScan(0.2, true) end
+		local pts = NS.ParseRankPointsFromText(arg1)
+		if pts and pts > 0 then
+			local now = (GetTime and GetTime()) or 0
+			if pts == lastChatGainPts and (now - lastChatGainAt) <= 0.8 and lastChatGainEvent ~= event then
+				return
 			end
-		elseif NS.db and NS.db.debug and (string.find(low, "rango", 1, true) or string.find(low, "rank", 1, true) or string.find(low, "rang", 1, true)) then
-			NS:Debug(event .. ": " .. norm)
+			lastChatGainPts = pts
+			lastChatGainAt = now
+			lastChatGainEvent = event
+			didAutoFullScanThisOpen = false
+			NS:AddChatPoints(pts)
+			NS:SyncCharacterPvPStats()
+			NS:TrySyncFromCurrencyAPI()
+			NS:TrySyncFromReputationAPI()
+			if IsPvPFrameShown() then NS:ScheduleScan(0.2, true) end
+		elseif NS.db and NS.db.debug then
+			local norm = NormalizeText(arg1)
+			local low = string.lower(FoldLatin(norm))
+			if string.find(low, "rango", 1, true) or string.find(low, "rank", 1, true) or string.find(low, "rang", 1, true) then
+				NS:Debug(event .. ": " .. norm)
+			end
 		end
 	elseif event == "CURRENCY_DISPLAY_UPDATE" then
 		didAutoFullScanThisOpen = false
 		NS:TrySyncFromCurrencyAPI()
+		NS:TrySyncFromReputationAPI()
 		if IsPvPFrameShown() then NS:ScheduleScan(0.2, false) end
 	elseif event == "PLAYER_PVP_KILLS_CHANGED" or event == "PLAYER_PVP_RANK_CHANGED" or event == "PVP_RATED_STATS_UPDATE" or event == "HONOR_XP_UPDATE" or event == "UPDATE_BATTLEFIELD_SCORE" or event == "HONOR_CURRENCY_UPDATE" then
 		if event == "PLAYER_PVP_RANK_CHANGED" or event == "UPDATE_BATTLEFIELD_SCORE" then
@@ -1178,30 +1517,40 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 		end
 		NS:SyncCharacterPvPStats()
 		NS:TrySyncFromCurrencyAPI()
+		NS:TrySyncFromReputationAPI()
 		if IsPvPFrameShown() then NS:ScheduleScan(0.2, true) end
+	elseif event == "QUEST_DETAIL" or event == "QUEST_PROGRESS" or event == "QUEST_COMPLETE" then
+		NS:InspectOpenQuestRewards()
 	elseif event == "QUEST_TURNED_IN" then
 		didAutoFullScanThisOpen = false
 		local qid = NS.IsPlain(arg1) and tonumber(arg1) or nil
+		local now = (GetTime and GetTime()) or 0
 		if qid and qid > 0 then
 			local db = NS:EnsureDB()
-			local matchedTitle = db.knownWeeklyQuests[qid]
+			local matchedTitle, matchedPts, matchedVer = nil, nil, false
+			if db.knownWeeklyQuests and db.knownWeeklyQuests[qid] then
+				matchedTitle, matchedPts, matchedVer = NS.GetKnownQuestMeta(db.knownWeeklyQuests[qid])
+				if matchedTitle == "" then matchedTitle = nil end
+			end
 			if not matchedTitle then
 				for i = 1, #(db.activeWeeklyList or {}) do
 					local q = db.activeWeeklyList[i]
 					if q.id == qid then
 						matchedTitle = q.title
+						matchedPts = q.pts
+						matchedVer = q.verified and true or false
 						break
 					end
 				end
 			end
+			NS.lastTurnedInQuest = { id = qid, title = matchedTitle, pts = matchedPts, verified = matchedVer, at = now }
 			if matchedTitle then
-				NS:RecordWeeklyQuestTurnIn(qid, matchedTitle)
-			else
-				NS.lastTurnedInQuest = { id = qid, at = (GetTime and GetTime()) or 0 }
+				NS:RecordWeeklyQuestTurnIn(qid, matchedTitle, matchedPts, matchedVer)
 			end
 		end
 		NS:ScanWeeklyPvPQuests()
 		NS:TrySyncFromCurrencyAPI()
+		NS:TrySyncFromReputationAPI()
 		if IsPvPFrameShown() then NS:ScheduleScan(0.3, true) end
 	elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_ACCEPTED" or event == "QUEST_REMOVED" then
 		NS:ScanWeeklyPvPQuests()
@@ -1214,6 +1563,7 @@ function NS:InitScanner()
 
 	self:SyncCharacterPvPStats()
 	self:TrySyncFromCurrencyAPI()
+	self:TrySyncFromReputationAPI()
 	self:ScanWeeklyPvPQuests()
 	HookKnownPvPRoots()
 

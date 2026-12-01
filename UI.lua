@@ -472,9 +472,10 @@ local function EnsurePvPToggleButton(theme)
 			GameTooltip:AddLine(L.TITLE .. " (" .. theme.className .. ")")
 			GameTooltip:AddLine(L.TT_TOGGLE_CLICK, 0.85, 0.85, 0.85, true)
 			if w.unpicked > 0 then
-				GameTooltip:AddLine(L.WEEKLY_MISSING_ONE, 1, 0.72, 0.25)
+				local missPts = (w.unpickedPts and w.unpickedPts > 0) and w.unpickedPts or NS.QUEST_PTS
+				GameTooltip:AddLine(string.format(L.WEEKLY_MISSING_ONE, missPts), 1, 0.72, 0.25)
 			elseif w.ready > 0 then
-				GameTooltip:AddLine(string.format(L.WEEKLY_READY_FMT, L.WEEKLY_DEFAULT_TITLE, w.ready * NS.QUEST_PTS), 1, 0.88, 0.30)
+				GameTooltip:AddLine(string.format(L.WEEKLY_READY_FMT, L.WEEKLY_DEFAULT_TITLE, w.readyPts or 0), 1, 0.88, 0.30)
 			end
 			GameTooltip:Show()
 		end)
@@ -701,7 +702,8 @@ local function ShowWeeklyTooltip(cardFrame)
 		GameTooltip:AddLine(L.WEEKLY_TT_ACTIVE, 0.45, 0.88, 1.0)
 		for i = 1, #w.activeList do
 			local q = w.activeList[i]
-			local tag = q.ready and ("|cff44ee66" .. L.WEEKLY_TT_READY_TAG .. "|r") or ("|cffffcc33" .. (q.progress or L.WEEKLY_TT_PROG_TAG) .. "|r")
+			local ptsTag = string.format(" (+%dp%s)", q.pts or NS.QUEST_PTS, q.verified and "" or "*")
+			local tag = (q.ready and ("|cff44ee66" .. L.WEEKLY_TT_READY_TAG .. "|r") or ("|cffffcc33" .. (q.progress or L.WEEKLY_TT_PROG_TAG) .. "|r")) .. ptsTag
 			GameTooltip:AddDoubleLine("  " .. tostring(q.title), tag, 0.92, 0.92, 0.92, 1, 1, 1)
 		end
 	end
@@ -710,7 +712,8 @@ local function ShowWeeklyTooltip(cardFrame)
 		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine(L.WEEKLY_TT_COMPLETED, 0.35, 0.92, 0.55)
 		for i = 1, #w.completedList do
-			GameTooltip:AddLine("  [OK] " .. tostring(w.completedList[i].title), 0.85, 0.92, 0.85)
+			local c = w.completedList[i]
+			GameTooltip:AddLine(string.format("  [OK] %s (+%dp)", tostring(c.title), c.pts or NS.QUEST_PTS), 0.85, 0.92, 0.85)
 		end
 	elseif (db.weeklyChatCompleted or 0) > 0 then
 		GameTooltip:AddLine(L.WEEKLY_TT_CHAT_COMP .. tostring(db.weeklyChatCompleted), 0.35, 0.92, 0.55)
@@ -718,9 +721,16 @@ local function ShowWeeklyTooltip(cardFrame)
 
 	if w.unpicked > 0 then
 		GameTooltip:AddLine(" ")
-		GameTooltip:AddLine(string.format(L.WEEKLY_TT_UNPICKED, w.unpicked, w.unpicked * NS.QUEST_PTS), 1.0, 0.72, 0.25)
-		for i = 1, #(w.unpickedTitles or {}) do
-			GameTooltip:AddLine("  [!] " .. tostring(w.unpickedTitles[i]), 0.95, 0.80, 0.45)
+		GameTooltip:AddLine(string.format(L.WEEKLY_TT_UNPICKED, w.unpicked, w.unpickedPts or 0), 1.0, 0.72, 0.25)
+		if #(w.unpickedList or {}) > 0 then
+			for i = 1, #w.unpickedList do
+				local u = w.unpickedList[i]
+				GameTooltip:AddLine(string.format("  [!] %s (+%dp)", tostring(u.title), u.pts or NS.QUEST_PTS), 0.95, 0.80, 0.45)
+			end
+		else
+			for i = 1, #(w.unpickedTitles or {}) do
+				GameTooltip:AddLine("  [!] " .. tostring(w.unpickedTitles[i]), 0.95, 0.80, 0.45)
+			end
 		end
 	end
 
@@ -748,6 +758,9 @@ local function ShowProgressTooltip(barHolder, kind)
 		GameTooltip:AddLine(L.NEXT_RANK, 0.98, 0.82, 0.28)
 		GameTooltip:AddDoubleLine(L.TT_CUR, rankTitle, 0.8, 0.8, 0.8, 1, 1, 1)
 		GameTooltip:AddDoubleLine(L.TT_PTS, string.format("%d / %d (%s %d)", st.rankCur, st.rankMax, L.TT_MISSING, st.nextRank.raw), 0.8, 0.8, 0.8, 1, 0.88, 0.45)
+		if (db.rankNumber or 0) < 14 and not st.isR14 and st.nextRankCumEnd then
+			GameTooltip:AddDoubleLine(L.TT_NEXT_CUM, string.format("R%d: %s (%s)", (db.rankNumber or 0) + 1, NS.FormatNumber(st.nextRankCumEnd), string.format(L.WEEK_NUM_SHORT, st.nextRankWeek or 1)), 0.8, 0.8, 0.8, 0.72, 0.88, 1.0)
+		end
 		GameTooltip:AddDoubleLine(L.TT_EST, FormatGoalEstimate(st.nextRank, false, L.DONE), 0.8, 0.8, 0.8, 0.45, 0.90, 1.0)
 	elseif kind == "cap" then
 		GameTooltip:AddLine(L.WEEKLY_CAP, theme.glow[1], theme.glow[2], theme.glow[3])
@@ -756,7 +769,7 @@ local function ShowProgressTooltip(barHolder, kind)
 			GameTooltip:AddDoubleLine(L.TT_CAP_INC, "+" .. tostring(st.capInc) .. " pts", 0.8, 0.8, 0.8, 0.40, 0.92, 0.55)
 		end
 		if st.questBonus > 0 then
-			GameTooltip:AddDoubleLine(L.TT_WEEKLY_BONUS, string.format("-%d pts (%d x 500p)", st.questBonus, st.effectiveQuests), 0.8, 0.8, 0.8, 1, 0.82, 0.30)
+			GameTooltip:AddDoubleLine(L.TT_WEEKLY_BONUS, string.format("-%d pts (%d %s)", st.questBonus, st.effectiveQuests, L.QUESTS_SHORT), 0.8, 0.8, 0.8, 1, 0.82, 0.30)
 		end
 		GameTooltip:AddDoubleLine(L.TT_NET_REM, FormatGoalEstimate(st.cap, true, L.CAPPED_LABEL or L.DONE), 0.8, 0.8, 0.8, 0.45, 0.90, 1.0)
 		GameTooltip:AddDoubleLine(L.WEEKLY_TT_RESET, NS.FormatResetCountdown(w.secUntilReset), 0.8, 0.8, 0.8, 0.72, 0.82, 0.96)
@@ -1599,16 +1612,17 @@ function NS:RefreshUI()
 		SetSolidColor(ui.weeklyStripe, 1.0, 0.84, 0.16, 1)
 		if ui.weeklyPulse then ui.weeklyPulse:Play() end
 		ui.weeklyText:SetTextColor(1.0, 0.88, 0.28)
-		ui.weeklyText:SetText(string.format(L.WEEKLY_READY_FMT, firstTitle, w.ready * self.QUEST_PTS))
+		ui.weeklyText:SetText(string.format(L.WEEKLY_READY_FMT, firstTitle, w.readyPts or 0))
 		ui.weeklyBadge:SetText(string.format("OK %d/%d", w.completed, w.target))
 		ui.weeklyBadge:SetTextColor(1.0, 0.88, 0.28)
 	elseif w.unpicked > 0 then
 		SetSolidColor(ui.weeklyStripe, 1.0, 0.58, 0.12, 1)
 		ui.weeklyText:SetTextColor(1.0, 0.68, 0.24)
 		if w.unpicked == 1 then
-			ui.weeklyText:SetText("[!] " .. L.WEEKLY_MISSING_ONE)
+			local missPts = (w.unpickedPts and w.unpickedPts > 0) and w.unpickedPts or self.QUEST_PTS
+			ui.weeklyText:SetText("[!] " .. string.format(L.WEEKLY_MISSING_ONE, missPts))
 		else
-			ui.weeklyText:SetText("[!] " .. string.format(L.WEEKLY_MISSING_MANY, w.unpicked, w.unpicked * self.QUEST_PTS))
+			ui.weeklyText:SetText("[!] " .. string.format(L.WEEKLY_MISSING_MANY, w.unpicked, w.unpickedPts or 0))
 		end
 		ui.weeklyBadge:SetText(string.format("%d/%d", w.completed, w.target))
 		ui.weeklyBadge:SetTextColor(1.0, 0.68, 0.24)
@@ -1619,7 +1633,7 @@ function NS:RefreshUI()
 		SetSolidColor(ui.weeklyStripe, theme.accent[1], theme.accent[2], theme.accent[3], 1)
 		ui.weeklyText:SetTextColor(theme.glow[1], theme.glow[2], theme.glow[3])
 		ui.weeklyText:SetText(string.format(L.WEEKLY_PROG_FMT, label))
-		ui.weeklyBadge:SetText(string.format("-%dp", w.totalPending * self.QUEST_PTS))
+		ui.weeklyBadge:SetText(string.format("-%dp", w.totalPendingPts or 0))
 		ui.weeklyBadge:SetTextColor(0.85, 0.90, 0.96)
 	else
 		SetSolidColor(ui.weeklyStripe, 0.22, 0.84, 0.45, 1)

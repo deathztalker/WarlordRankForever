@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "4.2.1"
+NS.VERSION = "4.3.0"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -21,8 +21,9 @@ local cachedWeeklyKey = nil
 local weeklyDirty = true
 local dayKeyPruned = nil
 
--- Reglas de negocio WoW Forever
+-- Reglas de negocio WoW Forever (tabla exacta de 14 rangos sumando 24,750 pts)
 NS.R14_TARGET = 24750
+NS.RANK_FACTION_ID = 2800
 NS.PTS_NORMAL_WIN = 100
 NS.PTS_NORMAL_LOSS = 25
 NS.PTS_BONUS_WIN = 150
@@ -30,6 +31,24 @@ NS.PTS_BONUS_LOSS = 35
 NS.QUEST_PTS = 500
 NS.MAX_HISTORY = 500
 NS.MAX_QUEUE_SAMPLES = 200
+
+NS.RANK_TABLE = {
+	{ rank = 1,  req = 750,  cum = 750,   week = 1 },
+	{ rank = 2,  req = 900,  cum = 1650,  week = 1 },
+	{ rank = 3,  req = 1050, cum = 2700,  week = 1 },
+	{ rank = 4,  req = 1200, cum = 3900,  week = 2 },
+	{ rank = 5,  req = 1350, cum = 5250,  week = 2 },
+	{ rank = 6,  req = 1500, cum = 6750,  week = 3 },
+	{ rank = 7,  req = 1650, cum = 8400,  week = 4 },
+	{ rank = 8,  req = 1800, cum = 10200, week = 5 },
+	{ rank = 9,  req = 1950, cum = 12150, week = 6 },
+	{ rank = 10, req = 2100, cum = 14250, week = 7 },
+	{ rank = 11, req = 2350, cum = 16600, week = 7 },
+	{ rank = 12, req = 2500, cum = 19100, week = 8 },
+	{ rank = 13, req = 2650, cum = 21750, week = 9 },
+	{ rank = 14, req = 3000, cum = 24750, week = 10 },
+}
+NS.SEASON_CAPS = { 2700, 5250, 6750, 8400, 10200, 12150, 16600, 19100, 21750, 24750 }
 
 -- Epoca del reset semanal de WoW Forever (martes 08:00 UTC)
 local WEEKLY_RESET_EPOCH = 1793692800
@@ -66,7 +85,7 @@ local DEFAULTS = {
 	rankNumber = 0,
 	rankName = "",
 	rankCurrent = 0,
-	rankMax = 900,
+	rankMax = 750,
 	rankMaxRank = 0,
 	rankMaxVerified = false,
 	rankMaxByRank = {},
@@ -90,6 +109,7 @@ local DEFAULTS = {
 	knownWeeklyQuests = {},
 	weeklyCompleted = {},
 	weeklyChatCompleted = 0,
+	weeklyChatCompletedPts = 0,
 	activeWeeklyList = {},
 	autoHours = true,
 	hoursPerDay = 8,
@@ -323,6 +343,7 @@ function NS:CheckWeeklyRollover()
 		db.weekKey = wk
 		db.weeklyCompleted = {}
 		db.weeklyChatCompleted = 0
+		db.weeklyChatCompletedPts = 0
 		db.activeWeeklyList = {}
 		self:MarkWeeklyDirty()
 	end
@@ -413,50 +434,125 @@ function NS:AutoDetectBonusFromPoints(pts)
 	end
 end
 
--- Registra entrega de una mision PvP semanal y la aprende en knownWeeklyQuests
-function NS:RecordWeeklyQuestTurnIn(questID, title)
+-- Lector y escritor retrocompatibles para metadatos de misiones semanales/PvP
+function NS.GetKnownQuestMeta(entry, fallbackTitle)
+	local defPts = NS.QUEST_PTS or 500
+	if type(entry) == "table" then
+		local t = (type(entry.title) == "string" and entry.title ~= "" and entry.title) or fallbackTitle or ""
+		local p = (type(entry.pts) == "number" and entry.pts > 0) and entry.pts or defPts
+		return t, p, (entry.verified and true or false)
+	elseif type(entry) == "string" then
+		local t = (entry ~= "" and entry) or fallbackTitle or ""
+		return t, defPts, false
+	end
+	return fallbackTitle or "", defPts, false
+end
+
+function NS:SetKnownQuestMeta(qid, title, pts, verified)
+	qid = tonumber(qid)
+	if not qid or qid <= 0 then return end
+	local db = self:EnsureDB()
+	db.knownWeeklyQuests = db.knownWeeklyQuests or {}
+
+	local oldTitle, oldPts, oldVer = NS.GetKnownQuestMeta(db.knownWeeklyQuests[qid])
+	local finalTitle = (type(title) == "string" and title ~= "" and title)
+		or (oldTitle ~= "" and oldTitle)
+		or ("#" .. tostring(qid))
+
+	local finalPts, finalVer
+	local numPts = tonumber(pts)
+	if verified and numPts and numPts > 0 then
+		finalPts, finalVer = numPts, true
+	elseif oldVer and oldPts > 0 then
+		finalPts, finalVer = oldPts, true
+	elseif numPts and numPts > 0 then
+		finalPts, finalVer = numPts, false
+	else
+		finalPts, finalVer = oldPts or self.QUEST_PTS, false
+	end
+
+	db.knownWeeklyQuests[qid] = { title = finalTitle, pts = finalPts, verified = finalVer }
+end
+
+-- Registra entrega de una mision PvP y aprende su titulo + puntos reales en knownWeeklyQuests
+function NS:RecordWeeklyQuestTurnIn(questID, title, pts, verified)
 	self:CheckWeeklyRollover()
 	local db = self:EnsureDB()
 	local now = (GetTime and GetTime()) or 0
 
 	if questID and questID > 0 then
-		local qTitle = (type(title) == "string" and title ~= "" and title) or db.knownWeeklyQuests[questID] or ("Semanal #" .. tostring(questID))
-		db.knownWeeklyQuests[questID] = qTitle
+		local existingTitle, existingPts = NS.GetKnownQuestMeta(db.knownWeeklyQuests and db.knownWeeklyQuests[questID])
+		local qTitle = (type(title) == "string" and title ~= "" and title)
+			or (existingTitle ~= "" and existingTitle)
+			or ("Semanal #" .. tostring(questID))
+		local qPts = (tonumber(pts) and tonumber(pts) > 0) and tonumber(pts) or existingPts
+		self:SetKnownQuestMeta(questID, qTitle, qPts, verified)
+
+		local kTitle, kPts = NS.GetKnownQuestMeta(db.knownWeeklyQuests[questID], qTitle)
 		if not db.weeklyCompleted[questID] then
-			db.weeklyCompleted[questID] = { title = qTitle, at = (time and time()) or 0 }
-			self:Debug("Semanal completada y aprendida: [" .. tostring(questID) .. "] " .. qTitle)
+			db.weeklyCompleted[questID] = { title = kTitle, pts = kPts, at = (time and time()) or 0 }
+			self:Debug(string.format("Semanal completada y aprendida: [%s] %s (+%dp)", tostring(questID), kTitle, kPts))
+		elseif verified and tonumber(pts) and tonumber(pts) > 0 then
+			db.weeklyCompleted[questID].pts = tonumber(pts)
+			if kTitle ~= "" then db.weeklyCompleted[questID].title = kTitle end
 		end
 		self.lastWeeklyTurnInId = questID
 	else
+		local addPts = (tonumber(pts) and tonumber(pts) > 0) and tonumber(pts) or self.QUEST_PTS
 		db.weeklyChatCompleted = (db.weeklyChatCompleted or 0) + 1
+		db.weeklyChatCompletedPts = (db.weeklyChatCompletedPts or 0) + addPts
 	end
 	self.lastWeeklyTurnInAt = now
 	self:MarkWeeklyDirty()
 	if self.RefreshUI then self:RefreshUI() end
 end
 
--- Detecta recompensas +500 pts por chat (mision Field of Honor) sin duplicar
+-- Detecta recompensas de mision PvP por chat (250p, 500p, 750p, 1000p, 1500p, etc.) sin duplicar
 function NS:RecordWeeklyChatReward(pts)
-	if tonumber(pts) ~= self.QUEST_PTS then return end
+	pts = tonumber(pts)
+	if not pts or pts <= 0 then return end
 	self:CheckWeeklyRollover()
 	local db = self:EnsureDB()
 	local now = (GetTime and GetTime()) or 0
 
-	if (now - (self.lastWeeklyTurnInAt or 0)) <= 5 then
-		-- Ya registrada por QUEST_TURNED_IN hace instantes
+	if self.lastTurnedInQuest and (now - (self.lastTurnedInQuest.at or 0)) <= 5 and (self.lastTurnedInQuest.id or 0) > 0 then
+		local qid = self.lastTurnedInQuest.id
+		local knownTitle = NS.GetKnownQuestMeta(db.knownWeeklyQuests and db.knownWeeklyQuests[qid])
+		local title = (knownTitle ~= "" and knownTitle) or self.lastTurnedInQuest.title or ("Semanal #" .. tostring(qid))
+		self:RecordWeeklyQuestTurnIn(qid, title, pts, true)
+		self.lastTurnedInQuest = nil
 		return
 	end
 
-	if self.lastTurnedInQuest and (now - (self.lastTurnedInQuest.at or 0)) <= 4 and (self.lastTurnedInQuest.id or 0) > 0 then
-		local qid = self.lastTurnedInQuest.id
-		local title = db.knownWeeklyQuests[qid] or self.lastTurnedInQuest.title or ("Semanal #" .. tostring(qid))
-		self:RecordWeeklyQuestTurnIn(qid, title)
+	if (now - (self.lastWeeklyTurnInAt or 0)) <= 5 then
+		local lid = self.lastWeeklyTurnInId
+		if lid and lid > 0 then
+			self:SetKnownQuestMeta(lid, nil, pts, true)
+			if db.weeklyCompleted and db.weeklyCompleted[lid] then
+				db.weeklyCompleted[lid].pts = pts
+			end
+			self:MarkWeeklyDirty()
+			if self.RefreshUI then self:RefreshUI() end
+		end
+		return
+	end
+
+	if pts == self.PTS_NORMAL_WIN or pts == self.PTS_NORMAL_LOSS
+		or pts == self.PTS_BONUS_WIN or pts == self.PTS_BONUS_LOSS then
+		return
+	end
+	if (now - (self.lastAutoMatchPtsAt or 0)) <= 4 then
+		return
+	end
+	if pts < 200 then
 		return
 	end
 
 	db.weeklyChatCompleted = (db.weeklyChatCompleted or 0) + 1
+	db.weeklyChatCompletedPts = (db.weeklyChatCompletedPts or 0) + pts
+	self.lastWeeklyTurnInAt = now
 	self:MarkWeeklyDirty()
-	self:Debug("Recompensa +500p detectada por chat -> semanal completada (" .. db.weeklyChatCompleted .. ")")
+	self:Debug(string.format("Recompensa +%dp detectada por chat -> semanal completada (%d)", pts, db.weeklyChatCompleted))
 	if self.RefreshUI then self:RefreshUI() end
 end
 
@@ -474,49 +570,78 @@ function NS:GetWeeklySummary()
 	local completedList = {}
 	local completedSet = {}
 	local completedByID = 0
+	local completedPtsByID = 0
 	for qid, info in pairs(db.weeklyCompleted or {}) do
 		completedByID = completedByID + 1
 		completedSet[qid] = true
-		table.insert(completedList, { id = qid, title = (type(info) == "table" and info.title) or db.knownWeeklyQuests[qid] or ("#" .. tostring(qid)) })
+		local knownTitle, knownPts = NS.GetKnownQuestMeta(db.knownWeeklyQuests and db.knownWeeklyQuests[qid])
+		local cTitle = (type(info) == "table" and type(info.title) == "string" and info.title ~= "" and info.title)
+			or (knownTitle ~= "" and knownTitle)
+			or ("#" .. tostring(qid))
+		local cPts = (type(info) == "table" and type(info.pts) == "number" and info.pts > 0 and info.pts)
+			or knownPts
+			or self.QUEST_PTS
+		completedPtsByID = completedPtsByID + cPts
+		table.insert(completedList, { id = qid, title = cTitle, pts = cPts })
 	end
 	local completed = math.max(completedByID, db.weeklyChatCompleted or 0)
+	local completedPts = math.max(completedPtsByID, db.weeklyChatCompletedPts or 0)
 
 	local activeList = db.activeWeeklyList or {}
 	local activeSet = {}
 	local ready, inProgress = 0, 0
+	local readyPts, inProgressPts = 0, 0
 	for i = 1, #activeList do
 		local q = activeList[i]
 		if q.id then activeSet[q.id] = true end
+		local _, knownPts = NS.GetKnownQuestMeta(q.id and db.knownWeeklyQuests and db.knownWeeklyQuests[q.id])
+		local qPts = (type(q.pts) == "number" and q.pts > 0 and q.pts) or knownPts or self.QUEST_PTS
 		if q.ready then
 			ready = ready + 1
+			readyPts = readyPts + qPts
 		else
 			inProgress = inProgress + 1
+			inProgressPts = inProgressPts + qPts
 		end
 	end
 
 	local unpickedTitles = {}
+	local unpickedList = {}
 	local knownCount = 0
-	for qid, title in pairs(db.knownWeeklyQuests or {}) do
+	local knownUnpickedPts = 0
+	for qid, entry in pairs(db.knownWeeklyQuests or {}) do
 		knownCount = knownCount + 1
 		if not completedSet[qid] and not activeSet[qid] then
-			table.insert(unpickedTitles, title)
+			local kTitle, kPts, kVer = NS.GetKnownQuestMeta(entry, "#" .. tostring(qid))
+			table.insert(unpickedTitles, kTitle)
+			table.insert(unpickedList, { id = qid, title = kTitle, pts = kPts, verified = kVer })
+			knownUnpickedPts = knownUnpickedPts + kPts
 		end
 	end
 
 	local target = math.max(tonumber(db.expectedWeeklies) or 1, knownCount, completed + ready + inProgress)
 	local unpicked = math.max(0, target - (completed + ready + inProgress))
 	local totalPending = self.Clamp(ready + inProgress + unpicked, 0, 10)
+	local extraUnpicked = math.max(0, unpicked - #unpickedList)
+	local unpickedPts = knownUnpickedPts + (extraUnpicked * self.QUEST_PTS)
+	local totalPendingPts = readyPts + inProgressPts + unpickedPts
 
 	cachedWeekly = {
 		completed = completed,
+		completedPts = completedPts,
 		ready = ready,
+		readyPts = readyPts,
 		inProgress = inProgress,
+		inProgressPts = inProgressPts,
 		unpicked = unpicked,
+		unpickedPts = unpickedPts,
 		totalPending = totalPending,
+		totalPendingPts = totalPendingPts,
 		target = target,
 		activeList = activeList,
 		completedList = completedList,
 		unpickedTitles = unpickedTitles,
+		unpickedList = unpickedList,
 		secUntilReset = secUntilReset,
 	}
 	cachedWeeklyKey = weekKey
@@ -533,13 +658,84 @@ function NS:GetExpectedRankMax(rankNum)
 	if db.rankMaxByRank and type(db.rankMaxByRank[r]) == "number" and db.rankMaxByRank[r] > 0 then
 		return db.rankMaxByRank[r], true
 	end
+	local row = self.RANK_TABLE and self.RANK_TABLE[r + 1]
+	if row then
+		return row.req, false
+	end
 	return 750 + (r * 150), false
+end
+
+function NS:GetRankFromTotalPoints(totalPts)
+	local pts = math.max(0, math.floor(tonumber(totalPts) or 0))
+	local cumStart = 0
+	for r = 0, 13 do
+		local req = self:GetExpectedRankMax(r)
+		local cumEnd = cumStart + req
+		if pts < cumEnd then
+			local row = self.RANK_TABLE and self.RANK_TABLE[r + 1]
+			return r, (pts - cumStart), req, cumStart, cumEnd, (row and row.week or 1)
+		end
+		cumStart = cumEnd
+	end
+	return 14, 0, 0, cumStart, cumStart, 10
+end
+
+function NS:SyncRankFromTotalPoints(force)
+	local db = self:EnsureDB()
+	local tot = math.max(0, tonumber(db.totalPoints) or 0)
+	if tot <= 0 and not force then
+		return false
+	end
+	local nowSec = (time and time()) or 0
+	if not force and (nowSec - (db.lastRankScanAt or 0)) <= 2 then
+		return false
+	end
+
+	local rNum, rCur, rMax = self:GetRankFromTotalPoints(tot)
+	local oldRank = db.rankNumber or 0
+	local changed = false
+
+	if db.rankNumber ~= rNum then
+		db.rankNumber = rNum
+		changed = true
+	end
+	if rNum >= 14 then
+		if (db.rankCurrent or 0) ~= 0 or (db.rankMax or 0) ~= 0 or db.rankMaxRank ~= 14 then
+			db.rankCurrent = 0
+			db.rankMax = 0
+			db.rankMaxRank = 14
+			changed = true
+		end
+	else
+		if db.rankCurrent ~= rCur or db.rankMax ~= rMax or db.rankMaxRank ~= rNum then
+			db.rankCurrent = rCur
+			db.rankMax = rMax
+			db.rankMaxRank = rNum
+			changed = true
+		end
+	end
+
+	if rNum > (db.highestRankNumber or 0) then
+		db.highestRankNumber = rNum
+		changed = true
+	end
+
+	if rNum ~= oldRank then
+		if self.ResetAutoScanFlag then self:ResetAutoScanFlag() end
+		if self.ScheduleScan then self:ScheduleScan(0.35, true) end
+	end
+	return changed
 end
 
 function NS:AdvanceRankPoints(delta)
 	delta = tonumber(delta) or 0
 	if delta == 0 then return end
 	local db = self:EnsureDB()
+	if (db.totalPoints or 0) > 0 then
+		if self:SyncRankFromTotalPoints(false) then
+			return
+		end
+	end
 	db.rankCurrent = math.max(0, (db.rankCurrent or 0) + delta)
 
 	local curRank = math.max(0, tonumber(db.rankNumber) or 0)
@@ -572,9 +768,7 @@ function NS:AddChatPoints(pts)
 	local now = (GetTime and GetTime()) or 0
 
 	self:AutoDetectBonusFromPoints(pts)
-	if pts == self.QUEST_PTS then
-		self:RecordWeeklyChatReward(pts)
-	end
+	self:RecordWeeklyChatReward(pts)
 
 	local delta = pts
 	if (now - (self.lastAutoMatchPtsAt or 0)) <= 4 and (self.lastAutoMatchPts or 0) > 0 then
@@ -732,7 +926,7 @@ function NS:ComputeStats()
 	local sessionPtsPerHour = (sesSec >= 120) and ((self.session.pts or 0) * 3600 / sesSec) or nil
 
 	local effectiveQuests = db.autoQuests and weekly.totalPending or self.Clamp(tonumber(db.pendingQuests) or 0, 0, 10)
-	local questBonus = effectiveQuests * self.QUEST_PTS
+	local questBonus = db.autoQuests and (weekly.totalPendingPts or (weekly.totalPending * self.QUEST_PTS)) or (effectiveQuests * self.QUEST_PTS)
 
 	local function calcGoal(rawRemaining, subtractQuests)
 		local raw = math.max(0, rawRemaining)
@@ -744,14 +938,33 @@ function NS:ComputeStats()
 	end
 
 	local rankCur = math.max(0, tonumber(db.rankCurrent) or 0)
-	local rankMax = math.max(1, tonumber(db.rankMax) or 900)
+	local rankMax = math.max(1, tonumber(db.rankMax) or 750)
 	local totalPts = math.max(0, tonumber(db.totalPoints) or 0)
 	local weeklyCap = math.max(1, tonumber(db.weeklyCap) or 8400)
 	local r14Target = math.max(1, tonumber(db.r14Target) or self.R14_TARGET)
 	local isCapped = (totalPts >= weeklyCap)
 	local isR14 = (totalPts >= r14Target)
 	local capInc = math.max(0, tonumber(db.weeklyCapIncrease) or 0)
-	local weeksToR14Cap = (capInc > 0 and r14Target > weeklyCap) and math.ceil((r14Target - weeklyCap) / capInc) or nil
+	local _, _, _, _, nextRankCumEnd, nextRankWeek = self:GetRankFromTotalPoints(totalPts)
+
+	local weeksToR14Cap = nil
+	if r14Target > weeklyCap then
+		if r14Target == self.R14_TARGET and self.SEASON_CAPS then
+			local curWk = nil
+			for wk = 1, #self.SEASON_CAPS do
+				if self.SEASON_CAPS[wk] >= weeklyCap then
+					curWk = wk
+					break
+				end
+			end
+			if curWk then
+				weeksToR14Cap = math.max(0, #self.SEASON_CAPS - curWk)
+			end
+		end
+		if weeksToR14Cap == nil and capInc > 0 then
+			weeksToR14Cap = math.ceil((r14Target - weeklyCap) / capInc)
+		end
+	end
 
 	local dataQuality = "init"
 	if hasRealWR then dataQuality = "live"
@@ -769,6 +982,7 @@ function NS:ComputeStats()
 		sessionStreak = self.session and self.session.streak or 0,
 		effectiveQuests = effectiveQuests, questBonus = questBonus,
 		rankCur = rankCur, rankMax = rankMax, totalPts = totalPts, weeklyCap = weeklyCap, r14Target = r14Target,
+		nextRankCumEnd = nextRankCumEnd, nextRankWeek = nextRankWeek,
 		isCapped = isCapped, isR14 = isR14, capInc = capInc, weeksToR14Cap = weeksToR14Cap,
 		hkToday = math.max(0, tonumber(db.hkToday) or 0),
 		hkYesterday = math.max(0, tonumber(db.hkYesterday) or 0),
@@ -823,7 +1037,18 @@ SlashCmdList["WARLORDRANK"] = function(msg)
 		if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
 		local w = NS:GetWeeklySummary()
 		NS.Print(string.format(L.WEEKLY_CMD_FMT,
-			w.completed, w.ready, w.inProgress, w.unpicked, w.target, NS.FormatResetCountdown(w.secUntilReset)))
+			w.completed, w.ready, w.inProgress, w.unpicked, w.target, w.totalPendingPts or 0, NS.FormatResetCountdown(w.secUntilReset)))
+	elseif cmd == "ranks" or cmd == "rangos" then
+		NS.Print(L.RANK_TABLE_HDR)
+		local cum = 0
+		for i = 1, #NS.RANK_TABLE do
+			local row = NS.RANK_TABLE[i]
+			local req = NS:GetExpectedRankMax(i - 1)
+			cum = cum + req
+			local curTag = ((db.rankNumber or 0) == (i - 1)) and " |cff44ee66<--|r" or ""
+			local wkStr = string.format(L.WEEK_NUM_SHORT, row.week)
+			NS.Print(string.format(L.RANK_TABLE_ROW, row.rank, req, NS.FormatNumber(cum), wkStr, curTag))
+		end
 	elseif cmd == "about" or cmd == "credits" or cmd == "creditos" then
 		NS.Print(string.format(L.ABOUT_FMT, NS.VERSION, NS.AUTHOR, NS.BATTLETAG, NS.CHARACTER_CREDIT, NS.GITHUB_URL))
 	elseif cmd == "lang" or cmd == "idioma" or cmd == "language" then
@@ -920,8 +1145,9 @@ SlashCmdList["WARLORDRANK"] = function(msg)
 		if total then
 			db.totalPoints = math.max(0, total)
 			if cap and cap > 0 then db.weeklyCap = cap end
+			NS:SyncRankFromTotalPoints(true)
 			if NS.RefreshUI then NS:RefreshUI() end
-			NS.Print(string.format("%s %d / %d", L.SET_OK, db.totalPoints, db.weeklyCap))
+			NS.Print(string.format("%s %d / %d (R%d: %d/%d)", L.SET_OK, db.totalPoints, db.weeklyCap, db.rankNumber or 0, db.rankCurrent or 0, db.rankMax or 0))
 		else
 			NS.Print(L.SET_USAGE)
 		end

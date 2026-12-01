@@ -454,13 +454,13 @@ function NS:RefreshPvPEmbed()
 	emb.lStats:SetText(string.format("WR %.0f%% · %s/%s %.0fm/%.1fm", st.wrPct, L.QUEUE, L.BG_SHORT, st.queueMin, st.matchMin))
 	if w.ready > 0 then
 		emb.lWeekly:SetTextColor(1.0, 0.88, 0.28)
-		emb.lWeekly:SetText(string.format(L.EMB_WEEKLY_READY, w.ready * self.QUEST_PTS))
+		emb.lWeekly:SetText(string.format(L.EMB_WEEKLY_READY, w.readyPts or 0))
 	elseif w.unpicked > 0 then
 		emb.lWeekly:SetTextColor(1.0, 0.65, 0.22)
 		emb.lWeekly:SetText(L.EMB_WEEKLY_MISSING)
 	elseif w.inProgress > 0 then
 		emb.lWeekly:SetTextColor(theme.glow[1], theme.glow[2], theme.glow[3])
-		emb.lWeekly:SetText(string.format(L.EMB_WEEKLY_PROG, w.totalPending * self.QUEST_PTS))
+		emb.lWeekly:SetText(string.format(L.EMB_WEEKLY_PROG, w.totalPendingPts or 0))
 	else
 		emb.lWeekly:SetTextColor(0.40, 0.92, 0.56)
 		emb.lWeekly:SetText(string.format(L.EMB_WEEKLY_DONE, w.completed, w.target))

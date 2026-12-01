@@ -4,12 +4,12 @@
 
 # WarlordRank Forever
 
-![Version](https://img.shields.io/badge/version-4.2.1-cc2222)
+![Version](https://img.shields.io/badge/version-4.3.0-cc2222)
 ![Interface](https://img.shields.io/badge/WoW_Forever-16001%20%7C%2030300-f2b705)
 ![Languages](https://img.shields.io/badge/languages-7-2ea44f)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
-**WarlordRank Forever** is a lightweight, zero-dependency PvP Rank 14 tracker designed for **World of Warcraft Forever** (and classic honor-cap progression servers). It embeds cleanly inside Blizzard's Player vs. Player window, provides a modern 3-tab dashboard, tracks career Honorable Kills (HKs), samples real queue & BG durations, detects weekly `+500p` PvP quests, integrates with the Addon Compartment, and speaks **7 languages** natively.
+**WarlordRank Forever** is a lightweight, zero-dependency PvP Rank 14 tracker designed for **World of Warcraft Forever** (and classic honor-cap progression servers). It embeds cleanly inside Blizzard's Player vs. Player window, provides a modern 3-tab dashboard, tracks career Honorable Kills (HKs), samples real queue & BG durations, dynamically detects real Rank Point rewards per PvP quest (`500p`, `750p`, `1000p`, `1500p`, etc.), uses the exact 14-rank progression table (`24,750` total), integrates with the Addon Compartment, and speaks **7 languages** natively.
 
 > *[Leer en Español más abajo / Spanish documentation below](#español)*
 
@@ -37,7 +37,8 @@
 | Command | Description |
 | :--- | :--- |
 | `/wr` / `/r14` / `/warlord` | Toggle the 3-tab dashboard |
-| `/wr scan` | Force scan PvP window, `C_CurrencyInfo`, HK stats & weekly quests |
+| `/wr ranks` | Print the exact WoW Forever Rank 1–14 point table (`24,750` total) |
+| `/wr scan` | Force scan PvP window, `C_CurrencyInfo`, Faction `2800`, HK stats & PvP quests |
 | `/wr lang <auto\|en\|es\|pt\|de\|fr\|ru\|zh>` | Switch UI language live |
 | `/wr embed` | Toggle native in-PvP frame integration |
 | `/wr minimap` | Show / hide the minimap button |
@@ -47,6 +48,27 @@
 | `/wr weekly` | Print weekly PvP quest completion status |
 | `/wr auto` | Restore 100% automatic tracking mode |
 | `/wr about` | Display author & character credits |
+
+---
+
+## WoW Forever Rank Progression Table
+
+| Rank | Points Required | Cumulative Total | Earliest Week |
+| :---: | :---: | :---: | :---: |
+| R1 | 750 | 750 | Week 1 |
+| R2 | 900 | 1,650 | Week 1 |
+| R3 | 1,050 | 2,700 | Week 1 |
+| R4 | 1,200 | 3,900 | Week 2 |
+| R5 | 1,350 | 5,250 | Week 2 |
+| R6 | 1,500 | 6,750 | Week 3 |
+| R7 | 1,650 | 8,400 | Week 4 |
+| R8 | 1,800 | 10,200 | Week 5 |
+| R9 | 1,950 | 12,150 | Week 6 |
+| R10 | 2,100 | 14,250 | Week 7 |
+| R11 | 2,350 | 16,600 | Week 7 |
+| R12 | 2,500 | 19,100 | Week 8 |
+| R13 | 2,650 | 21,750 | Week 9 |
+| R14 | 3,000 | **24,750** | Week 10 |
 
 ---
 
@@ -61,7 +83,7 @@
 <a name="español"></a>
 ## Español
 
-**WarlordRank Forever** es un addon ligero (sin librerías externas) para rastrear tu subida a **Rango 14 PvP en World of Warcraft Forever**. Se integra directamente dentro de la ventana oficial de **Jugador contra Jugador**, incluye un panel moderno en 3 pestañas, muestra tus **Muertes con Honor (HK) Totales** y de carrera, mide tiempos reales de cola/BG, detecta misiones semanales PvP (`+500p`) y funciona en **7 idiomas**.
+**WarlordRank Forever** es un addon ligero (sin librerías externas) para rastrear tu subida a **Rango 14 PvP en World of Warcraft Forever**. Se integra directamente dentro de la ventana oficial de **Jugador contra Jugador**, incluye un panel moderno en 3 pestañas, muestra tus **Muertes con Honor (HK) Totales** y de carrera, mide tiempos reales de cola/BG, usa la tabla exacta de 14 rangos (`24,750` pts), detecta dinámicamente los puntos reales de cada misión JcJ (`500p`, `750p`, `1000p`, `1500p`, etc.) y funciona en **7 idiomas**.
 
 ### Características principales
 - **Integrado en Jugador contra Jugador:**
