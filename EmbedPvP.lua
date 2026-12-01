@@ -346,6 +346,10 @@ function NS:ApplyEmbedLocale()
 	if emb.syncBtn and emb.syncBtn.text then emb.syncBtn.text:SetText(L.SYNC_BTN) end
 end
 
+function NS:IsEmbedShown()
+	return embedRoot ~= nil and embedRoot:IsShown() == true
+end
+
 -- Actualiza solo la linea de estado en vivo (cero asignaciones para el ticker de 1s)
 function NS:UpdatePvPEmbedStatus()
 	if not (embedRoot and embedRoot:IsShown() and emb.right and emb.right:IsShown()) then return end
@@ -379,7 +383,7 @@ function NS:UpdatePvPEmbedStatus()
 	end
 
 	local ses = self.session or { wins = 0, losses = 0, pts = 0 }
-	emb.rSession:SetText(string.format("%d%s-%d%s (+%dp)", ses.wins or 0, L.W_SHORT, ses.losses or 0, L.L_SHORT, ses.pts or 0))
+	emb.rSession:SetText(string.format("%d%s-%d%s (+%d%s)", ses.wins or 0, L.W_SHORT, ses.losses or 0, L.L_SHORT, ses.pts or 0, L.PTS_SHORT or "p"))
 end
 
 function NS:RefreshPvPEmbed()

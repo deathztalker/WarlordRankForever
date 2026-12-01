@@ -53,9 +53,14 @@ local function SafeBattlefieldStatus(idx)
 end
 
 local function SafeBattlefieldWinner()
-	if type(GetBattlefieldWinner) ~= "function" then return nil end
-	local ok, w = pcall(GetBattlefieldWinner)
-	if ok and NS.IsPlain(w) then return w end
+	if type(GetBattlefieldWinner) == "function" then
+		local ok, w = pcall(GetBattlefieldWinner)
+		if ok and NS.IsPlain(w) and w ~= nil then return w end
+	end
+	if _G.C_PvP and type(_G.C_PvP.GetActiveMatchWinner) == "function" then
+		local ok, w = pcall(_G.C_PvP.GetActiveMatchWinner)
+		if ok and NS.IsPlain(w) and (w == 0 or w == 1) then return w end
+	end
 	return nil
 end
 
@@ -107,7 +112,7 @@ local function FinishActiveMatch(qState, winner, now)
 	NS.Print(string.format(L.MATCH_PRINT_FMT,
 		resWord, mapName, entry.pts, NS.FormatMMSS(matchSec), db.totalPoints or 0, db.weeklyCap or 8400))
 
-	if NS.ResetAutoScanFlag then NS.ResetAutoScanFlag() end
+	if NS.ResetAutoScanFlag then NS:ResetAutoScanFlag() end
 	if NS.SyncCharacterPvPStats then NS:SyncCharacterPvPStats() end
 	if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
 	if NS.ScheduleScan then NS:ScheduleScan(0.8, true) end
@@ -226,8 +231,13 @@ function NS:ProcessBattlefieldState(eventName)
 
 	UpdateTickerNeed()
 	if anyChanged then
-		if self.RefreshUI and self.frame and self.frame:IsShown() then
+		local mainShown = self.frame and self.frame:IsShown()
+		local embShown = self.IsEmbedShown and self:IsEmbedShown()
+		if mainShown and self.RefreshUI then
 			self:RefreshUI()
+		elseif embShown and self.RefreshPvPEmbed then
+			self:RefreshPvPEmbed()
+			if self.UpdateMinimapBadge then self:UpdateMinimapBadge() end
 		elseif self.UpdateMinimapBadge then
 			self:UpdateMinimapBadge()
 		end
@@ -318,6 +328,7 @@ function NS:InitTracker()
 
 	trackerFrame:RegisterEvent("UPDATE_BATTLEFIELD_STATUS")
 	trackerFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+	pcall(trackerFrame.RegisterEvent, trackerFrame, "PVP_MATCH_COMPLETE")
 	trackerFrame:SetScript("OnEvent", function(_, event)
 		NS:ProcessBattlefieldState(event)
 		if event == "PLAYER_ENTERING_WORLD" then
@@ -340,15 +351,28 @@ function NS:InitTracker()
 
 			if SafeBattlefieldWinner() ~= nil then
 				NS:ProcessBattlefieldState("TICKER_WINNER")
-			elseif NS.frame and NS.frame:IsShown() then
-				if recalcAccum >= 10 then
+			else
+				local mainShown = NS.frame and NS.frame:IsShown()
+				local embShown = NS.IsEmbedShown and NS:IsEmbedShown()
+				if mainShown or embShown then
+					if recalcAccum >= 10 then
+						recalcAccum = 0
+						if mainShown and NS.RefreshUI then
+							NS:RefreshUI()
+						elseif embShown and NS.RefreshPvPEmbed then
+							NS:RefreshPvPEmbed()
+						end
+					else
+						if mainShown and NS.UpdateLiveStatusLine then
+							NS:UpdateLiveStatusLine()
+						end
+						if embShown and NS.UpdatePvPEmbedStatus then
+							NS:UpdatePvPEmbedStatus()
+						end
+					end
+				elseif recalcAccum >= 10 then
 					recalcAccum = 0
-					if NS.RefreshUI then NS:RefreshUI() end
-				elseif NS.UpdateLiveStatusLine then
-					NS:UpdateLiveStatusLine()
 				end
-			elseif recalcAccum >= 10 then
-				recalcAccum = 0
 			end
 		end
 	end)

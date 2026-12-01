@@ -1,5 +1,18 @@
 # Changelog
 
+## v4.4.0
+- **Weekly vs. One-Time / Catch-Up Quest Separation (*Field of Honor*) (`Core.lua`, `Scanner.lua`, `UI.lua`):**
+  - Fixed a bug where non-resetting seasonal catch-up quests (such as WoW Forever's *Field of Honor: Week 1..N*) caused `IsQuestFlaggedCompleted()` to return `true` immediately after Tuesday reset and falsely show `1/1 OK` (`Sem: 1/1 OK`).
+  - Added dual classification: automatic title detection across all 7 languages (`IsOneTimeSeasonalQuestTitle`) + empirical post-reset verification (`prevWeekCompletedIDs` -> `oneTimeCompletedQuests`), plus one-time migration (`weeklySchemaVer = 2`) that heals stale `Sem: 1/1 OK` and `expectedWeeklies` on load.
+  - Added archived one-time/catch-up section to the Weekly Quest tooltip and `/wr weekly reset` command to clear and re-scan the quest registry on demand.
+- **Live Embedded PvP Ticker & `PVP_MATCH_COMPLETE` Support (`BattlegroundTracker.lua`, `EmbedPvP.lua`, `Core.lua`):**
+  - Updated `BattlegroundTracker` `OnUpdate` ticker and `ProcessBattlefieldState()` so `EmbedPvP` updates live every second inside `PVPRankFrame` even when the 3-tab side dashboard (`NS.frame`) is closed (`IsEmbedShown()`).
+  - Added `PVP_MATCH_COMPLETE` event registration (`pcall`-guarded) and `C_PvP.GetActiveMatchWinner()` fallback for match completion detection, and widened `RecordMatch` / `AddChatPoints` deduplication to 8 seconds.
+- **7-Language Unit & UI Polish (`Locale.lua`, `UI.lua`, `EmbedPvP.lua`, `Scanner.lua`):**
+  - Added localized `PTS_SHORT`, `PTS_UNIT`, `DAY_SHORT`, `WEEKLY_TT_ONETIME`, `WEEKLY_RESET_OK`, and `WEEKLY_CMD_ONETIME_FMT` across all 7 languages (`100%` key & printf-specifier parity), and fixed mixed unit suffixes in `ruRU` / `zhCN`.
+  - Fixed multi-quest weekly banner title selection (picks the first `ready` quest when ready, or first non-ready quest when in progress) with multilingual week-prefix abbreviation.
+  - Fixed stale `L` upvalue capture in `dockBtn`, hardened every remaining unguarded `GameTooltip` call in `UI.lua`, and rewrote `ScanFrameForRankPoints` with zero temporary table allocations (`select("#", ...)`).
+
 ## v4.3.4
 - **Fixed `Máx R95` Highest Rank Decoding (`Core.lua`, `Scanner.lua`):**
   - Added `DecodePvPRankID()` using `Enum.PvPRanks.Rank_1` (`97` on WoW Forever, so `highRankID = 99` properly decodes to `(99 - 97) + 1 = 3` instead of `99 - 4 = 95`), with Classic fallback (`5..18`).

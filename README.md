@@ -4,7 +4,7 @@
 
 # WarlordRank Forever
 
-![Version](https://img.shields.io/badge/version-4.3.4-cc2222)
+![Version](https://img.shields.io/badge/version-4.4.0-cc2222)
 ![Interface](https://img.shields.io/badge/WoW_Forever-16001%20%7C%2030300-f2b705)
 ![Languages](https://img.shields.io/badge/languages-7-2ea44f)
 ![License](https://img.shields.io/badge/license-MIT-blue)
@@ -45,7 +45,7 @@
 | `/wr dock` / `/wr float` | Dock alongside PvP window or switch to movable floating mode |
 | `/wr share [bg\|party\|raid\|guild]` | Share PvP summary in chat |
 | `/wr status` | Print current rank, R14 %, HKs, and reset countdown |
-| `/wr weekly` | Print weekly PvP quest completion status |
+| `/wr weekly [reset]` | Print weekly PvP quest completion status (or `reset` quest registry) |
 | `/wr auto` | Restore 100% automatic tracking mode |
 | `/wr about` | Display author & character credits |
 

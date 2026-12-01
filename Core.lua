@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "4.3.4"
+NS.VERSION = "4.4.0"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -107,6 +107,9 @@ local DEFAULTS = {
 	pendingQuests = 0,
 	weekKey = 0,
 	knownWeeklyQuests = {},
+	oneTimeCompletedQuests = {},
+	prevWeekCompletedIDs = {},
+	weeklySchemaVer = 0,
 	weeklyCompleted = {},
 	weeklyChatCompleted = 0,
 	weeklyChatCompletedPts = 0,
@@ -218,7 +221,8 @@ function NS.FormatResetCountdown(sec)
 	local h = math.floor((sec % 86400) / 3600)
 	local m = math.floor((sec % 3600) / 60)
 	if d > 0 then
-		return string.format("%dd %dh", d, h)
+		local dUnit = (NS.L and NS.L.DAY_SHORT) or "d"
+		return string.format("%d%s %dh", d, dUnit, h)
 	end
 	return string.format("%dh %dm", h, m)
 end
@@ -329,6 +333,44 @@ function NS:GetWeeklyResetInfo()
 	return weekKey, secUntil
 end
 
+-- Detecta titulos de misiones unicas de temporada / catch-up (ej. Field of Honor: Week 1..10)
+function NS.IsOneTimeSeasonalQuestTitle(title)
+	if type(title) ~= "string" or title == "" then return false end
+	local low = string.lower(title)
+	if string.find(low, "week%s*%d+")
+		or string.find(low, "semana%s*%d+")
+		or string.find(low, "woche%s*%d+")
+		or string.find(low, "semaine%s*%d+")
+		or string.find(low, "недел[^%d]*%d+")
+		or string.find(title, "第%s*%d+%s*周") then
+		return true
+	end
+	if string.find(low, "field of honor", 1, true)
+		or string.find(low, "campo de honor", 1, true)
+		or string.find(low, "campo de honra", 1, true)
+		or string.find(low, "schlachtfeld der ehre", 1, true)
+		or string.find(low, "champ d'honneur", 1, true)
+		or string.find(low, "поле чести", 1, true)
+		or string.find(title, "荣誉之地", 1, true) then
+		return true
+	end
+	return false
+end
+
+-- Lector y escritor retrocompatibles para metadatos de misiones semanales/PvP
+function NS.GetKnownQuestMeta(entry, fallbackTitle)
+	local defPts = NS.QUEST_PTS or 500
+	if type(entry) == "table" then
+		local t = (type(entry.title) == "string" and entry.title ~= "" and entry.title) or fallbackTitle or ""
+		local p = (type(entry.pts) == "number" and entry.pts > 0) and entry.pts or defPts
+		return t, p, (entry.verified and true or false), (entry.oneTime and true or false)
+	elseif type(entry) == "string" then
+		local t = (entry ~= "" and entry) or fallbackTitle or ""
+		return t, defPts, false, NS.IsOneTimeSeasonalQuestTitle(t)
+	end
+	return fallbackTitle or "", defPts, false, NS.IsOneTimeSeasonalQuestTitle(fallbackTitle)
+end
+
 function NS:MarkWeeklyDirty()
 	weeklyDirty = true
 end
@@ -339,6 +381,24 @@ function NS:CheckWeeklyRollover()
 	if (db.weekKey or 0) ~= wk then
 		if (db.weekKey or 0) > 0 then
 			self:Debug("Nuevo ciclo semanal detectado (" .. tostring(wk) .. "): reiniciando semanales completadas.")
+			db.prevWeekCompletedIDs = db.prevWeekCompletedIDs or {}
+			db.oneTimeCompletedQuests = db.oneTimeCompletedQuests or {}
+			for qid, info in pairs(db.weeklyCompleted or {}) do
+				local kTitle, kPts, _, kOneTime = NS.GetKnownQuestMeta(db.knownWeeklyQuests and db.knownWeeklyQuests[qid])
+				local qTitle = (type(info) == "table" and type(info.title) == "string" and info.title ~= "" and info.title)
+					or (kTitle ~= "" and kTitle)
+					or ("#" .. tostring(qid))
+				local qPts = (type(info) == "table" and type(info.pts) == "number" and info.pts > 0 and info.pts)
+					or kPts
+					or self.QUEST_PTS
+				local isOT = (type(info) == "table" and info.oneTime) or kOneTime or NS.IsOneTimeSeasonalQuestTitle(qTitle)
+				if isOT then
+					db.oneTimeCompletedQuests[qid] = { title = qTitle, pts = qPts, weekKey = db.weekKey }
+					if db.knownWeeklyQuests then db.knownWeeklyQuests[qid] = nil end
+				else
+					db.prevWeekCompletedIDs[qid] = { title = qTitle, pts = qPts, weekKey = db.weekKey }
+				end
+			end
 		end
 		db.weekKey = wk
 		db.weeklyCompleted = {}
@@ -377,6 +437,30 @@ function NS:EnsureDB()
 	if (self.db.highestRankNumber or 0) > 14 or (self.db.highestRankNumber or 0) < 0 then
 		self.db.highestRankNumber = math.min(14, math.max(0, self.db.rankNumber or 0))
 		self.db.highestRankName = (type(self.db.rankName) == "string" and self.db.rankName) or ""
+	end
+	if (self.db.weeklySchemaVer or 0) < 2 then
+		self.db.weeklySchemaVer = 2
+		self.db.oneTimeCompletedQuests = self.db.oneTimeCompletedQuests or {}
+		self.db.prevWeekCompletedIDs = self.db.prevWeekCompletedIDs or {}
+		local toMove = {}
+		for qid, entry in pairs(self.db.knownWeeklyQuests or {}) do
+			local kTitle, kPts, _, kOneTime = NS.GetKnownQuestMeta(entry, "#" .. tostring(qid))
+			if kOneTime or NS.IsOneTimeSeasonalQuestTitle(kTitle) then
+				table.insert(toMove, { id = qid, title = kTitle, pts = kPts })
+			end
+		end
+		for i = 1, #toMove do
+			local m = toMove[i]
+			self.db.oneTimeCompletedQuests[m.id] = { title = m.title, pts = m.pts, weekKey = self.db.weekKey or 0 }
+			if self.db.knownWeeklyQuests then self.db.knownWeeklyQuests[m.id] = nil end
+			if self.db.weeklyCompleted and self.db.weeklyCompleted[m.id] and (self.db.weeklyChatCompleted or 0) == 0 then
+				self.db.weeklyCompleted[m.id] = nil
+			end
+		end
+		if (self.db.expectedWeeklies or 1) > 1 and #(self.db.activeWeeklyList or {}) <= 1 then
+			self.db.expectedWeeklies = 1
+		end
+		self:MarkWeeklyDirty()
 	end
 	dbInitialized = true
 	return self.db
@@ -441,27 +525,14 @@ function NS:AutoDetectBonusFromPoints(pts)
 	end
 end
 
--- Lector y escritor retrocompatibles para metadatos de misiones semanales/PvP
-function NS.GetKnownQuestMeta(entry, fallbackTitle)
-	local defPts = NS.QUEST_PTS or 500
-	if type(entry) == "table" then
-		local t = (type(entry.title) == "string" and entry.title ~= "" and entry.title) or fallbackTitle or ""
-		local p = (type(entry.pts) == "number" and entry.pts > 0) and entry.pts or defPts
-		return t, p, (entry.verified and true or false)
-	elseif type(entry) == "string" then
-		local t = (entry ~= "" and entry) or fallbackTitle or ""
-		return t, defPts, false
-	end
-	return fallbackTitle or "", defPts, false
-end
-
-function NS:SetKnownQuestMeta(qid, title, pts, verified)
+-- Metadatos de misiones semanales/PvP (retrocompatible, separando unicas vs repetibles)
+function NS:SetKnownQuestMeta(qid, title, pts, verified, isOneTime)
 	qid = tonumber(qid)
 	if not qid or qid <= 0 then return end
 	local db = self:EnsureDB()
 	db.knownWeeklyQuests = db.knownWeeklyQuests or {}
 
-	local oldTitle, oldPts, oldVer = NS.GetKnownQuestMeta(db.knownWeeklyQuests[qid])
+	local oldTitle, oldPts, oldVer, oldOneTime = NS.GetKnownQuestMeta(db.knownWeeklyQuests[qid])
 	local finalTitle = (type(title) == "string" and title ~= "" and title)
 		or (oldTitle ~= "" and oldTitle)
 		or ("#" .. tostring(qid))
@@ -478,7 +549,8 @@ function NS:SetKnownQuestMeta(qid, title, pts, verified)
 		finalPts, finalVer = oldPts or self.QUEST_PTS, false
 	end
 
-	db.knownWeeklyQuests[qid] = { title = finalTitle, pts = finalPts, verified = finalVer }
+	local finalOneTime = (isOneTime == true) or oldOneTime or NS.IsOneTimeSeasonalQuestTitle(finalTitle)
+	db.knownWeeklyQuests[qid] = { title = finalTitle, pts = finalPts, verified = finalVer, oneTime = finalOneTime }
 end
 
 -- Registra entrega de una mision PvP y aprende su titulo + puntos reales en knownWeeklyQuests
@@ -488,20 +560,23 @@ function NS:RecordWeeklyQuestTurnIn(questID, title, pts, verified)
 	local now = (GetTime and GetTime()) or 0
 
 	if questID and questID > 0 then
-		local existingTitle, existingPts = NS.GetKnownQuestMeta(db.knownWeeklyQuests and db.knownWeeklyQuests[questID])
+		local existingTitle, existingPts, _, existingOneTime = NS.GetKnownQuestMeta(db.knownWeeklyQuests and db.knownWeeklyQuests[questID])
+		local defTitle = (self.L and self.L.WEEKLY_DEFAULT_TITLE) or "PvP Weekly"
 		local qTitle = (type(title) == "string" and title ~= "" and title)
 			or (existingTitle ~= "" and existingTitle)
-			or ("Semanal #" .. tostring(questID))
+			or (defTitle .. " #" .. tostring(questID))
 		local qPts = (tonumber(pts) and tonumber(pts) > 0) and tonumber(pts) or existingPts
-		self:SetKnownQuestMeta(questID, qTitle, qPts, verified)
+		local isOneTime = existingOneTime or NS.IsOneTimeSeasonalQuestTitle(qTitle)
+		self:SetKnownQuestMeta(questID, qTitle, qPts, verified, isOneTime)
 
-		local kTitle, kPts = NS.GetKnownQuestMeta(db.knownWeeklyQuests[questID], qTitle)
+		local kTitle, kPts, _, kOneTime = NS.GetKnownQuestMeta(db.knownWeeklyQuests[questID], qTitle)
 		if not db.weeklyCompleted[questID] then
-			db.weeklyCompleted[questID] = { title = kTitle, pts = kPts, at = (time and time()) or 0 }
-			self:Debug(string.format("Semanal completada y aprendida: [%s] %s (+%dp)", tostring(questID), kTitle, kPts))
+			db.weeklyCompleted[questID] = { title = kTitle, pts = kPts, at = (time and time()) or 0, oneTime = kOneTime }
+			self:Debug(string.format("Semanal completada y aprendida: [%s] %s (+%dp%s)", tostring(questID), kTitle, kPts, kOneTime and ", catch-up/unica" or ""))
 		elseif verified and tonumber(pts) and tonumber(pts) > 0 then
 			db.weeklyCompleted[questID].pts = tonumber(pts)
 			if kTitle ~= "" then db.weeklyCompleted[questID].title = kTitle end
+			if kOneTime then db.weeklyCompleted[questID].oneTime = true end
 		end
 		self.lastWeeklyTurnInId = questID
 	else
@@ -525,7 +600,8 @@ function NS:RecordWeeklyChatReward(pts)
 	if self.lastTurnedInQuest and (now - (self.lastTurnedInQuest.at or 0)) <= 5 and (self.lastTurnedInQuest.id or 0) > 0 then
 		local qid = self.lastTurnedInQuest.id
 		local knownTitle = NS.GetKnownQuestMeta(db.knownWeeklyQuests and db.knownWeeklyQuests[qid])
-		local title = (knownTitle ~= "" and knownTitle) or self.lastTurnedInQuest.title or ("Semanal #" .. tostring(qid))
+		local defTitle = (self.L and self.L.WEEKLY_DEFAULT_TITLE) or "PvP Weekly"
+		local title = (knownTitle ~= "" and knownTitle) or self.lastTurnedInQuest.title or (defTitle .. " #" .. tostring(qid))
 		self:RecordWeeklyQuestTurnIn(qid, title, pts, true)
 		self.lastTurnedInQuest = nil
 		return
@@ -548,7 +624,7 @@ function NS:RecordWeeklyChatReward(pts)
 		or pts == self.PTS_BONUS_WIN or pts == self.PTS_BONUS_LOSS then
 		return
 	end
-	if (now - (self.lastAutoMatchPtsAt or 0)) <= 4 then
+	if (now - (self.lastAutoMatchPtsAt or 0)) <= 8 then
 		return
 	end
 	if pts < 200 then
@@ -617,12 +693,26 @@ function NS:GetWeeklySummary()
 	local knownCount = 0
 	local knownUnpickedPts = 0
 	for qid, entry in pairs(db.knownWeeklyQuests or {}) do
-		knownCount = knownCount + 1
+		local kTitle, kPts, kVer, kOneTime = NS.GetKnownQuestMeta(entry, "#" .. tostring(qid))
+		local isOneTime = kOneTime or (db.oneTimeCompletedQuests and db.oneTimeCompletedQuests[qid]) or NS.IsOneTimeSeasonalQuestTitle(kTitle)
+		if not isOneTime then
+			knownCount = knownCount + 1
+			if not completedSet[qid] and not activeSet[qid] then
+				table.insert(unpickedTitles, kTitle)
+				table.insert(unpickedList, { id = qid, title = kTitle, pts = kPts, verified = kVer })
+				knownUnpickedPts = knownUnpickedPts + kPts
+			end
+		end
+	end
+
+	local oneTimeList = {}
+	local oneTimeCount = 0
+	for qid, info in pairs(db.oneTimeCompletedQuests or {}) do
 		if not completedSet[qid] and not activeSet[qid] then
-			local kTitle, kPts, kVer = NS.GetKnownQuestMeta(entry, "#" .. tostring(qid))
-			table.insert(unpickedTitles, kTitle)
-			table.insert(unpickedList, { id = qid, title = kTitle, pts = kPts, verified = kVer })
-			knownUnpickedPts = knownUnpickedPts + kPts
+			oneTimeCount = oneTimeCount + 1
+			local oTitle = (type(info) == "table" and type(info.title) == "string" and info.title ~= "" and info.title) or ("#" .. tostring(qid))
+			local oPts = (type(info) == "table" and type(info.pts) == "number" and info.pts > 0 and info.pts) or self.QUEST_PTS
+			table.insert(oneTimeList, { id = qid, title = oTitle, pts = oPts })
 		end
 	end
 
@@ -649,6 +739,8 @@ function NS:GetWeeklySummary()
 		completedList = completedList,
 		unpickedTitles = unpickedTitles,
 		unpickedList = unpickedList,
+		oneTimeCount = oneTimeCount,
+		oneTimeList = oneTimeList,
 		secUntilReset = secUntilReset,
 	}
 	cachedWeeklyKey = weekKey
@@ -926,7 +1018,7 @@ function NS:AddChatPoints(pts)
 	self:RecordWeeklyChatReward(pts)
 
 	local delta = pts
-	if (now - (self.lastAutoMatchPtsAt or 0)) <= 4 and (self.lastAutoMatchPts or 0) > 0 then
+	if (now - (self.lastAutoMatchPtsAt or 0)) <= 8 and (self.lastAutoMatchPts or 0) > 0 then
 		delta = pts - self.lastAutoMatchPts
 		self.lastAutoMatchPtsAt = 0
 		self.lastAutoMatchPts = 0
@@ -972,7 +1064,7 @@ function NS:RecordMatch(mapName, isWin, queueSec, matchSec, customTime)
 		self.session.streak = (self.session.streak or 0) < 0 and (self.session.streak - 1) or -1
 	end
 
-	if (now - (self.lastChatPointsAt or 0)) > 3 then
+	if (now - (self.lastChatPointsAt or 0)) > 8 then
 		db.totalPoints = math.max(0, (db.totalPoints or 0) + pts)
 		self:AdvanceRankPoints(pts)
 		self.session.pts = (self.session.pts or 0) + pts
@@ -1189,10 +1281,28 @@ SlashCmdList["WARLORDRANK"] = function(msg)
 		NS:RestoreAutoMode()
 		NS.Print(L.AUTO_OK)
 	elseif cmd == "weekly" then
-		if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
-		local w = NS:GetWeeklySummary()
-		NS.Print(string.format(L.WEEKLY_CMD_FMT,
-			w.completed, w.ready, w.inProgress, w.unpicked, w.target, w.totalPendingPts or 0, NS.FormatResetCountdown(w.secUntilReset)))
+		local sub = string.lower(string.match(rest or "", "^%s*(.-)%s*$"))
+		if sub == "reset" or sub == "clear" then
+			db.knownWeeklyQuests = {}
+			db.oneTimeCompletedQuests = {}
+			db.prevWeekCompletedIDs = {}
+			db.weeklyCompleted = {}
+			db.weeklyChatCompleted = 0
+			db.weeklyChatCompletedPts = 0
+			db.expectedWeeklies = 1
+			NS:MarkWeeklyDirty()
+			if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
+			if NS.RefreshUI then NS:RefreshUI() end
+			NS.Print(L.WEEKLY_RESET_OK)
+		else
+			if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
+			local w = NS:GetWeeklySummary()
+			NS.Print(string.format(L.WEEKLY_CMD_FMT,
+				w.completed, w.ready, w.inProgress, w.unpicked, w.target, w.totalPendingPts or 0, NS.FormatResetCountdown(w.secUntilReset)))
+			if (w.oneTimeCount or 0) > 0 then
+				NS.Print(string.format(L.WEEKLY_CMD_ONETIME_FMT, w.oneTimeCount))
+			end
+		end
 	elseif cmd == "ranks" or cmd == "rangos" then
 		NS.Print(L.RANK_TABLE_HDR)
 		local cum = 0

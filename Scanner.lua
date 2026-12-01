@@ -862,35 +862,47 @@ local function ExtractQuestRankReward(questID, questIdx)
 	return nil, false
 end
 
-local function ScanFrameForRankPoints(root)
-	if not SafeIsShown(root) then return nil end
-	local best = nil
-	if root.GetRegions then
-		local ok, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12 = pcall(root.GetRegions, root)
-		if ok then
-			local regs = { r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12 }
-			for i = 1, #regs do
-				local txt = SafeGetText(regs[i])
-				if txt then
-					local pts = NS.ParseRankPointsFromText(txt)
-					if pts and pts > 0 and (not best or pts > best) then
-						best = pts
-					end
-				end
+local ScanFrameForRankPoints
+
+local function ScanRegionsForPts(best, ...)
+	local n = select("#", ...)
+	for i = 1, n do
+		local txt = SafeGetText(select(i, ...))
+		if txt then
+			local pts = NS.ParseRankPointsFromText(txt)
+			if pts and pts > 0 and (not best or pts > best) then
+				best = pts
 			end
 		end
 	end
-	if root.GetChildren then
-		local ok, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10 = pcall(root.GetChildren, root)
-		if ok then
-			local ch = { c1, c2, c3, c4, c5, c6, c7, c8, c9, c10 }
-			for i = 1, #ch do
-				local sub = ScanFrameForRankPoints(ch[i])
-				if sub and (not best or sub > best) then
-					best = sub
-				end
-			end
+	return best
+end
+
+local function ScanChildrenForPts(best, ...)
+	local n = select("#", ...)
+	for i = 1, n do
+		local sub = ScanFrameForRankPoints(select(i, ...))
+		if sub and (not best or sub > best) then
+			best = sub
 		end
+	end
+	return best
+end
+
+ScanFrameForRankPoints = function(root)
+	if not SafeIsShown(root) then return nil end
+	local best = nil
+	if root.GetRegions then
+		local ok, res = pcall(function()
+			return ScanRegionsForPts(best, root:GetRegions())
+		end)
+		if ok and res then best = res end
+	end
+	if root.GetChildren then
+		local ok, res = pcall(function()
+			return ScanChildrenForPts(best, root:GetChildren())
+		end)
+		if ok and res then best = res end
 	end
 	return best
 end
@@ -1016,15 +1028,50 @@ local function ExtractQuestProgress(questIdx, isComplete, questID)
 	return ready, progText
 end
 
--- Escanea misiones semanales activas, completadas (por ID conocido) y calcula puntos reales por mision
+-- Escanea misiones semanales activas, completadas (por ID conocido) y separa misiones unicas/catch-up post-reset
 function NS:ScanWeeklyPvPQuests()
 	self:CheckWeeklyRollover()
 	local db = self:EnsureDB()
+	db.oneTimeCompletedQuests = db.oneTimeCompletedQuests or {}
+	db.prevWeekCompletedIDs = db.prevWeekCompletedIDs or {}
 
+	-- Fase A: Resolucion empirica post-reset (si IsQuestFlaggedCompleted sigue true tras cambiar semana -> mision unica)
+	local resolvedPrev = nil
+	for qid, info in pairs(db.prevWeekCompletedIDs) do
+		resolvedPrev = resolvedPrev or {}
+		resolvedPrev[qid] = info
+	end
+	if resolvedPrev then
+		for qid, info in pairs(resolvedPrev) do
+			if SafeIsQuestFlaggedCompleted(qid) then
+				local pTitle = (type(info) == "table" and info.title) or ("#" .. tostring(qid))
+				local pPts = (type(info) == "table" and info.pts) or self.QUEST_PTS
+				local pWeek = (type(info) == "table" and info.weekKey) or 0
+				db.oneTimeCompletedQuests[qid] = { title = pTitle, pts = pPts, weekKey = pWeek }
+				if db.knownWeeklyQuests then db.knownWeeklyQuests[qid] = nil end
+				self:Debug(string.format("Mision archivada como unica/catch-up tras reset: [%s] %s", tostring(qid), tostring(pTitle)))
+			end
+			db.prevWeekCompletedIDs[qid] = nil
+		end
+	end
+
+	-- Fase B: Solo misiones semanales repetibles cuentan al verificar IsQuestFlaggedCompleted
+	local archiveFromKnown = nil
 	for qid, entry in pairs(db.knownWeeklyQuests or {}) do
-		local kTitle, kPts = NS.GetKnownQuestMeta(entry, "#" .. tostring(qid))
-		if SafeIsQuestFlaggedCompleted(qid) and not db.weeklyCompleted[qid] then
+		local kTitle, kPts, _, kOneTime = NS.GetKnownQuestMeta(entry, "#" .. tostring(qid))
+		if kOneTime or db.oneTimeCompletedQuests[qid] or NS.IsOneTimeSeasonalQuestTitle(kTitle) then
+			if SafeIsQuestFlaggedCompleted(qid) and not db.weeklyCompleted[qid] and not db.oneTimeCompletedQuests[qid] then
+				archiveFromKnown = archiveFromKnown or {}
+				archiveFromKnown[qid] = { title = kTitle, pts = kPts }
+			end
+		elseif SafeIsQuestFlaggedCompleted(qid) and not db.weeklyCompleted[qid] then
 			db.weeklyCompleted[qid] = { title = kTitle, pts = kPts, at = (time and time()) or 0 }
+		end
+	end
+	if archiveFromKnown then
+		for qid, info in pairs(archiveFromKnown) do
+			db.oneTimeCompletedQuests[qid] = { title = info.title, pts = info.pts, weekKey = db.weekKey or 0 }
+			if db.knownWeeklyQuests then db.knownWeeklyQuests[qid] = nil end
 		end
 	end
 
@@ -1050,10 +1097,12 @@ function NS:ScanWeeklyPvPQuests()
 			progress = progText,
 			pts = pts,
 			verified = verified,
+			oneTime = NS.IsOneTimeSeasonalQuestTitle(title),
 		}
 	end
 
 	local activeList = {}
+	local repeatableActiveCount = 0
 	if type(GetNumQuestLogEntries) == "function" and type(GetQuestLogTitle) == "function" then
 		local okN, numEntries = pcall(GetNumQuestLogEntries)
 		if okN and self.IsPlain(numEntries) and type(numEntries) == "number" then
@@ -1063,7 +1112,11 @@ function NS:ScanWeeklyPvPQuests()
 					local detPts, detVer = ExtractQuestRankReward(qid, i)
 					if (detPts and detPts > 0) or MatchesPvPQuestTitle(title, qid, db) then
 						local ready, progText = ExtractQuestProgress(i, isComplete, qid)
-						table.insert(activeList, buildQuestEntry(qid, title, ready, progText, detPts, detVer))
+						local item = buildQuestEntry(qid, title, ready, progText, detPts, detVer)
+						table.insert(activeList, item)
+						if not item.oneTime then
+							repeatableActiveCount = repeatableActiveCount + 1
+						end
 					end
 				end
 			end
@@ -1084,7 +1137,11 @@ function NS:ScanWeeklyPvPQuests()
 							if okC and self.IsPlain(c) then isComp = (c == true) end
 						end
 						local ready, progText = ExtractQuestProgress(i, isComp, qid)
-						table.insert(activeList, buildQuestEntry(qid, title, ready, progText, detPts, detVer))
+						local item = buildQuestEntry(qid, title, ready, progText, detPts, detVer)
+						table.insert(activeList, item)
+						if not item.oneTime then
+							repeatableActiveCount = repeatableActiveCount + 1
+						end
 					end
 				end
 			end
@@ -1093,8 +1150,8 @@ function NS:ScanWeeklyPvPQuests()
 
 	db.activeWeeklyList = activeList
 	db.detectedQuests = self.Clamp(#activeList, 0, 10)
-	if #activeList > (db.expectedWeeklies or 1) then
-		db.expectedWeeklies = #activeList
+	if repeatableActiveCount > (db.expectedWeeklies or 1) then
+		db.expectedWeeklies = repeatableActiveCount
 	end
 
 	self:MarkWeeklyDirty()
