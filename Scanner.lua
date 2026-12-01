@@ -373,6 +373,11 @@ function NS:TrySyncFromMajorFactionAPI()
 		changed = true
 	end
 
+	if (db.highestRankNumber or 0) > 14 or (db.highestRankNumber or 0) < 0 then
+		db.highestRankNumber = math.min(14, math.max(0, level))
+		db.highestRankName = (type(db.rankName) == "string" and db.rankName) or ""
+		changed = true
+	end
 	if level > (db.highestRankNumber or 0) or (level == (db.highestRankNumber or 0) and type(db.rankName) == "string" and db.rankName ~= "" and db.highestRankName ~= db.rankName) then
 		db.highestRankNumber = level
 		if type(db.rankName) == "string" and db.rankName ~= "" then
@@ -409,9 +414,9 @@ function NS:SyncCharacterPvPStats()
 	if not mfActive then
 		if type(UnitPVPRank) == "function" then
 			local okR, rankID = pcall(UnitPVPRank, "player")
-			if okR and self.IsPlain(rankID) and type(rankID) == "number" and rankID >= 5 then
-				local num = rankID - 4
-				if num ~= oldRank then
+			if okR and self.IsPlain(rankID) and type(rankID) == "number" and rankID > 0 then
+				local num = self.DecodePvPRankID and self:DecodePvPRankID(rankID) or ((rankID >= 5 and rankID <= 18) and (rankID - 4) or nil)
+				if num and num >= 1 and num <= 14 and num ~= oldRank then
 					db.rankNumber = num
 					changed = true
 					rankChanged = true
@@ -422,7 +427,7 @@ function NS:SyncCharacterPvPStats()
 						db.rankName = rName
 						changed = true
 					end
-					if okI and self.IsPlain(rNum) and type(rNum) == "number" and rNum > 0 and rNum ~= db.rankNumber then
+					if okI and self.IsPlain(rNum) and type(rNum) == "number" and rNum >= 1 and rNum <= 14 and rNum ~= db.rankNumber then
 						db.rankNumber = rNum
 						changed = true
 						if rNum ~= oldRank then rankChanged = true end
@@ -547,20 +552,31 @@ function NS:SyncCharacterPvPStats()
 		changed = true
 	end
 
-	if highRankID >= 5 then
-		local hNum = highRankID - 4
+	if (db.highestRankNumber or 0) > 14 or (db.highestRankNumber or 0) < 0 then
+		db.highestRankNumber = math.min(14, math.max(0, db.rankNumber or 0))
+		db.highestRankName = (type(db.rankName) == "string" and db.rankName) or ""
+		changed = true
+	end
+
+	if highRankID > 0 then
+		local hNum = self.DecodePvPRankID and self:DecodePvPRankID(highRankID) or ((highRankID >= 5 and highRankID <= 18) and (highRankID - 4) or nil)
 		local hName = ""
 		if type(GetPVPRankInfo) == "function" then
 			local okH, rName, rNum = pcall(GetPVPRankInfo, highRankID, "player")
 			if okH then
 				if self.IsPlain(rName) and type(rName) == "string" then hName = rName end
-				if self.IsPlain(rNum) and type(rNum) == "number" and rNum > 0 then hNum = rNum end
+				if self.IsPlain(rNum) and type(rNum) == "number" and rNum >= 1 and rNum <= 14 then hNum = rNum end
 			end
 		end
-		if hNum > (db.highestRankNumber or 0) or (hNum == (db.highestRankNumber or 0) and hName ~= "" and hName ~= db.highestRankName) then
-			db.highestRankNumber = hNum
-			if hName ~= "" then db.highestRankName = hName end
-			changed = true
+		if hNum and hNum >= 1 and hNum <= 14 then
+			if hName == "" and self.GetLocalizedRankTitle then
+				hName = self:GetLocalizedRankTitle(hNum) or ""
+			end
+			if hNum > (db.highestRankNumber or 0) or (hNum == (db.highestRankNumber or 0) and hName ~= "" and hName ~= db.highestRankName) then
+				db.highestRankNumber = hNum
+				if hName ~= "" then db.highestRankName = hName end
+				changed = true
+			end
 		end
 	end
 	if (db.rankNumber or 0) > (db.highestRankNumber or 0) then

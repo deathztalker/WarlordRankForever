@@ -1,5 +1,10 @@
 # Changelog
 
+## v4.3.4
+- **Fixed `Máx R95` Highest Rank Decoding (`Core.lua`, `Scanner.lua`):**
+  - Added `DecodePvPRankID()` using `Enum.PvPRanks.Rank_1` (`97` on WoW Forever, so `highRankID = 99` properly decodes to `(99 - 97) + 1 = 3` instead of `99 - 4 = 95`), with Classic fallback (`5..18`).
+  - Automatically self-heals any previously saved `highestRankNumber > 14` or `rankNumber > 14` on load/sync so `R95` immediately corrects back to `R3`.
+
 ## v4.3.3
 - **Fixed `Scanner.lua:HookPvPFrame` Lua Error & Added `PVPRankFrame` Native Support (`Scanner.lua`, `UI.lua`, `EmbedPvP.lua`):**
   - Fixed `attempt to call a nil value` inside `NS:HookPvPFrame` by moving its definition below `local function HookFrameOnce`.

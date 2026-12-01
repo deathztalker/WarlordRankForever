@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "4.3.3"
+NS.VERSION = "4.3.4"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -371,6 +371,13 @@ function NS:EnsureDB()
 	end
 	CopyDefaults(DEFAULTS, _G.WarlordRankDB)
 	self.db = _G.WarlordRankDB
+	if (self.db.rankNumber or 0) > 14 or (self.db.rankNumber or 0) < 0 then
+		self.db.rankNumber = 0
+	end
+	if (self.db.highestRankNumber or 0) > 14 or (self.db.highestRankNumber or 0) < 0 then
+		self.db.highestRankNumber = math.min(14, math.max(0, self.db.rankNumber or 0))
+		self.db.highestRankName = (type(self.db.rankName) == "string" and self.db.rankName) or ""
+	end
 	dbInitialized = true
 	return self.db
 end
@@ -736,6 +743,19 @@ function NS:GetLocalizedRankTitle(level)
 	return nil
 end
 
+function NS:DecodePvPRankID(rankID)
+	rankID = tonumber(rankID)
+	if not rankID or rankID <= 0 then return nil end
+	local base = _G.Enum and _G.Enum.PvPRanks and tonumber(_G.Enum.PvPRanks.Rank_1)
+	if base and rankID >= base and rankID <= (base + 13) then
+		return (rankID - base) + 1
+	end
+	if rankID >= 5 and rankID <= 18 then
+		return rankID - 4
+	end
+	return nil
+end
+
 function NS:GetOfficialRankNumber()
 	local mfLevel = self:GetMajorFactionRankInfo()
 	if mfLevel ~= nil then
@@ -743,17 +763,20 @@ function NS:GetOfficialRankNumber()
 	end
 	if type(_G.UnitPVPRank) ~= "function" then return nil end
 	local okR, rankID = pcall(_G.UnitPVPRank, "player")
-	if not okR or not self.IsPlain(rankID) or type(rankID) ~= "number" or rankID < 5 then
+	if not okR or not self.IsPlain(rankID) or type(rankID) ~= "number" or rankID <= 0 then
 		return nil
 	end
-	local rNum = rankID - 4
+	local rNum = self:DecodePvPRankID(rankID)
 	if type(_G.GetPVPRankInfo) == "function" then
 		local okI, _, apiNum = pcall(_G.GetPVPRankInfo, rankID, "player")
-		if okI and self.IsPlain(apiNum) and type(apiNum) == "number" and apiNum > 0 then
+		if okI and self.IsPlain(apiNum) and type(apiNum) == "number" and apiNum >= 1 and apiNum <= 14 then
 			rNum = apiNum
 		end
 	end
-	return rNum
+	if rNum and rNum >= 1 and rNum <= 14 then
+		return rNum
+	end
+	return nil
 end
 
 function NS:GetRankFromTotalPoints(totalPts)
