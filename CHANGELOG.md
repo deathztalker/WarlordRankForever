@@ -1,5 +1,14 @@
 # Changelog
 
+## v4.4.1
+- **Accurate Daily (`Today` / `Yesterday`) & Weekly (`This Week` / `Last Week`) HK Tracking (`Core.lua`, `Scanner.lua`):**
+  - Replaced blind reliance on WoW Forever's zeroed `GetPVPThisWeekStats()` / `GetPVPLastWeekStats()` and volatile `GetPVPYesterdayStats()` with persistent baseline tracking anchored to live `hkLifetime` (`hkDayStartLifetime`, `hkYesterdayTracked`, `hkWeekStartLifetime`, `hkLastWeekTracked`).
+  - Added `GetDailyResetInfo()` and `CheckDailyHKRollover()` so `Today`, `Yesterday`, `This Week`, and `Last Week` Honorable Kills roll over accurately across daily and Tuesday resets and are never overwritten back to `0`.
+- **Bulletproof Weekly Clock & Race-Free Quest Turn-In (`Core.lua`, `Scanner.lua`):**
+  - Fixed a `weekKey` branch mismatch in `GetWeeklyResetInfo()` that could trigger false weekly resets (`5 -> 4 -> 5`) on reload/login, and removed the premature rollover call from `ADDON_LOADED`.
+  - Replaced blind `weekKey` comparison in `CheckWeeklyRollover()` with persistent `weekResetAt` timestamp validation.
+  - Updated `ScanWeeklyPvPQuests()` and `EnsureDB()` migration (`weeklySchemaVer = 3`) with `recentActiveQuests` caching so active or newly turned-in *Field of Honor* quests are never mistakenly archived when `QUEST_REMOVED` fires before `QUEST_TURNED_IN`.
+
 ## v4.4.0
 - **Weekly vs. One-Time / Catch-Up Quest Separation (*Field of Honor*) (`Core.lua`, `Scanner.lua`, `UI.lua`):**
   - Fixed a bug where non-resetting seasonal catch-up quests (such as WoW Forever's *Field of Honor: Week 1..N*) caused `IsQuestFlaggedCompleted()` to return `true` immediately after Tuesday reset and falsely show `1/1 OK` (`Sem: 1/1 OK`).

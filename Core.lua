@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "4.4.0"
+NS.VERSION = "4.4.1"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -92,8 +92,11 @@ local DEFAULTS = {
 	rankProgressPct = 0,
 	hkToday = 0,
 	hkYesterday = 0,
+	hkYesterdayTracked = 0,
 	hkWeek = 0,
 	hkLastWeek = 0,
+	hkLastWeekTracked = 0,
+	hkDayResetAt = 0,
 	hkLifetime = 0,
 	highestRankNumber = 0,
 	highestRankName = "",
@@ -106,6 +109,7 @@ local DEFAULTS = {
 	detectedQuests = 0,
 	pendingQuests = 0,
 	weekKey = 0,
+	weekResetAt = 0,
 	knownWeeklyQuests = {},
 	oneTimeCompletedQuests = {},
 	prevWeekCompletedIDs = {},
@@ -313,24 +317,44 @@ function NS:GetRankIconPath(rankNum)
 	return nil
 end
 
--- Reloj semanal: prioriza reloj oficial del servidor si existe, con respaldo martes 08:00 UTC
+-- Reloj diario: prioriza reloj oficial del servidor si existe, con respaldo 08:00 UTC
+function NS:GetDailyResetInfo()
+	local DAY_SEC = 86400
+	local now = (time and time()) or WEEKLY_RESET_EPOCH
+	local srvSec = nil
+	if _G.C_DateAndTime and type(_G.C_DateAndTime.GetSecondsUntilDailyReset) == "function" then
+		local ok, sec = pcall(_G.C_DateAndTime.GetSecondsUntilDailyReset)
+		if ok and self.IsPlain(sec) and type(sec) == "number" and sec >= 60 and sec <= DAY_SEC + 3600 then
+			srvSec = sec
+		end
+	end
+	if srvSec then
+		return srvSec, (now + srvSec)
+	end
+	local dayIdx = math.floor((now - WEEKLY_RESET_EPOCH) / DAY_SEC) + 1
+	local nextDaily = WEEKLY_RESET_EPOCH + dayIdx * DAY_SEC
+	return math.max(0, nextDaily - now), nextDaily
+end
+
+-- Reloj semanal: ambas ramas alineadas al mismo weekKey (evita rebotes en recargas)
 function NS:GetWeeklyResetInfo()
 	local now = (time and time()) or WEEKLY_RESET_EPOCH
 	local srvSec = nil
 	if _G.C_DateAndTime and type(_G.C_DateAndTime.GetSecondsUntilWeeklyReset) == "function" then
 		local ok, sec = pcall(_G.C_DateAndTime.GetSecondsUntilWeeklyReset)
-		if ok and self.IsPlain(sec) and type(sec) == "number" and sec >= 0 and sec <= WEEK_SEC + 3600 then
+		if ok and self.IsPlain(sec) and type(sec) == "number" and sec >= 60 and sec <= WEEK_SEC + 3600 then
 			srvSec = sec
 		end
 	end
 	if srvSec then
-		local weekKey = math.floor(((now + srvSec) - WEEKLY_RESET_EPOCH + 3600) / WEEK_SEC)
-		return weekKey, srvSec
+		local nextReset = now + srvSec
+		local weekKey = math.floor(((nextReset - WEEKLY_RESET_EPOCH) + 10800) / WEEK_SEC)
+		return weekKey, srvSec, nextReset
 	end
-	local weekKey = math.floor((now - WEEKLY_RESET_EPOCH) / WEEK_SEC)
-	local nextReset = WEEKLY_RESET_EPOCH + (weekKey + 1) * WEEK_SEC
+	local weekKey = math.floor((now - WEEKLY_RESET_EPOCH) / WEEK_SEC) + 1
+	local nextReset = WEEKLY_RESET_EPOCH + weekKey * WEEK_SEC
 	local secUntil = math.max(0, nextReset - now)
-	return weekKey, secUntil
+	return weekKey, secUntil, nextReset
 end
 
 -- Detecta titulos de misiones unicas de temporada / catch-up (ej. Field of Honor: Week 1..10)
@@ -375,37 +399,153 @@ function NS:MarkWeeklyDirty()
 	weeklyDirty = true
 end
 
+function NS:CheckDailyHKRollover(liveLife, liveToday, liveYesterday)
+	local db = self:EnsureDB()
+	local _, nextDaily = self:GetDailyResetInfo()
+	local now = (time and time()) or WEEKLY_RESET_EPOCH
+
+	local curLife = math.max(0, tonumber(liveLife) or tonumber(db.hkLifetime) or 0)
+	if not liveLife and type(GetPVPLifetimeStats) == "function" then
+		local okL, v1 = pcall(GetPVPLifetimeStats)
+		if okL and self.IsPlain(v1) and type(v1) == "number" and v1 > curLife then
+			curLife = v1
+		end
+	end
+
+	local curToday = tonumber(liveToday)
+	if curToday == nil and type(GetPVPSessionStats) == "function" then
+		local okS, hk = pcall(GetPVPSessionStats)
+		if okS and self.IsPlain(hk) and type(hk) == "number" then
+			curToday = hk
+		end
+	end
+	curToday = math.max(0, tonumber(curToday) or tonumber(db.hkToday) or 0)
+
+	local curYest = tonumber(liveYesterday)
+	if curYest == nil and type(GetPVPYesterdayStats) == "function" then
+		local okY, hk = pcall(GetPVPYesterdayStats)
+		if okY and self.IsPlain(hk) and type(hk) == "number" then
+			curYest = hk
+		end
+	end
+	curYest = math.max(0, tonumber(curYest) or 0)
+
+	if (db.hkDayResetAt or 0) <= 0 then
+		db.hkDayResetAt = nextDaily
+		if curLife > 0 and (type(db.hkDayStartLifetime) ~= "number" or db.hkDayStartLifetime < 0 or db.hkDayStartLifetime > curLife) then
+			db.hkDayStartLifetime = math.max(0, curLife - curToday)
+		end
+		if curYest > (tonumber(db.hkYesterdayTracked) or 0) then
+			db.hkYesterdayTracked = curYest
+		end
+		return false
+	end
+
+	local passedDay = (now >= (db.hkDayResetAt - 120))
+	local serverJumped = (nextDaily > (db.hkDayResetAt + 21600))
+	if passedDay or serverJumped then
+		local daysElapsed = math.max(1, math.floor(((nextDaily - db.hkDayResetAt) + 21600) / 86400))
+		local preResetLife = math.max(0, curLife - curToday)
+		if daysElapsed == 1 then
+			local prevDayHK = tonumber(db.hkToday) or 0
+			if type(db.hkDayStartLifetime) == "number" and preResetLife >= db.hkDayStartLifetime then
+				prevDayHK = math.max(prevDayHK, preResetLife - db.hkDayStartLifetime)
+			end
+			db.hkYesterdayTracked = math.max(curYest, prevDayHK)
+		else
+			db.hkYesterdayTracked = curYest
+		end
+		db.hkDayStartLifetime = preResetLife
+		db.hkDayResetAt = nextDaily
+		db.hkToday = curToday
+		db.hkYesterday = math.max(curYest, db.hkYesterdayTracked or 0)
+		return true
+	end
+
+	if math.abs(nextDaily - db.hkDayResetAt) <= 7200 then
+		db.hkDayResetAt = nextDaily
+	end
+	return false
+end
+
 function NS:CheckWeeklyRollover()
 	local db = self:EnsureDB()
-	local wk = self:GetWeeklyResetInfo()
-	if (db.weekKey or 0) ~= wk then
-		if (db.weekKey or 0) > 0 then
-			self:Debug("Nuevo ciclo semanal detectado (" .. tostring(wk) .. "): reiniciando semanales completadas.")
-			db.prevWeekCompletedIDs = db.prevWeekCompletedIDs or {}
-			db.oneTimeCompletedQuests = db.oneTimeCompletedQuests or {}
-			for qid, info in pairs(db.weeklyCompleted or {}) do
-				local kTitle, kPts, _, kOneTime = NS.GetKnownQuestMeta(db.knownWeeklyQuests and db.knownWeeklyQuests[qid])
-				local qTitle = (type(info) == "table" and type(info.title) == "string" and info.title ~= "" and info.title)
-					or (kTitle ~= "" and kTitle)
-					or ("#" .. tostring(qid))
-				local qPts = (type(info) == "table" and type(info.pts) == "number" and info.pts > 0 and info.pts)
-					or kPts
-					or self.QUEST_PTS
-				local isOT = (type(info) == "table" and info.oneTime) or kOneTime or NS.IsOneTimeSeasonalQuestTitle(qTitle)
-				if isOT then
-					db.oneTimeCompletedQuests[qid] = { title = qTitle, pts = qPts, weekKey = db.weekKey }
-					if db.knownWeeklyQuests then db.knownWeeklyQuests[qid] = nil end
-				else
-					db.prevWeekCompletedIDs[qid] = { title = qTitle, pts = qPts, weekKey = db.weekKey }
-				end
+	local wk, _, nextReset = self:GetWeeklyResetInfo()
+	local now = (time and time()) or WEEKLY_RESET_EPOCH
+
+	if (db.weekResetAt or 0) <= 0 then
+		db.weekResetAt = nextReset
+		db.weekKey = wk
+		return
+	end
+
+	local passedReset = (now >= (db.weekResetAt - 120))
+	local serverJumped = (nextReset > (db.weekResetAt + 43200))
+	if passedReset or serverJumped then
+		self:Debug("Nuevo ciclo semanal detectado (" .. tostring(wk) .. "): transfiriendo HK semanales y reiniciando semanales.")
+
+		local curLife = math.max(0, tonumber(db.hkLifetime) or 0)
+		if type(GetPVPLifetimeStats) == "function" then
+			local okL, v1 = pcall(GetPVPLifetimeStats)
+			if okL and self.IsPlain(v1) and type(v1) == "number" and v1 > curLife then
+				curLife = v1
 			end
 		end
+		local curToday = tonumber(db.hkToday) or 0
+		if type(GetPVPSessionStats) == "function" then
+			local okS, hk = pcall(GetPVPSessionStats)
+			if okS and self.IsPlain(hk) and type(hk) == "number" then
+				curToday = math.max(0, hk)
+			end
+		end
+
+		local weeksElapsed = math.max(1, math.floor(((nextReset - db.weekResetAt) + 43200) / WEEK_SEC))
+		local preResetLife = math.max(0, curLife - curToday)
+		if weeksElapsed == 1 then
+			local prevWeekHK = tonumber(db.hkWeek) or 0
+			if type(db.hkWeekStartLifetime) == "number" and preResetLife >= db.hkWeekStartLifetime then
+				prevWeekHK = math.max(prevWeekHK, preResetLife - db.hkWeekStartLifetime)
+			end
+			db.hkLastWeekTracked = prevWeekHK
+			db.hkLastWeek = math.max(tonumber(db.hkLastWeek) or 0, prevWeekHK)
+		else
+			db.hkLastWeekTracked = 0
+			db.hkLastWeek = 0
+		end
+		db.hkWeekStartLifetime = preResetLife
+		db.hkWeek = curToday
+
+		db.prevWeekCompletedIDs = db.prevWeekCompletedIDs or {}
+		db.oneTimeCompletedQuests = db.oneTimeCompletedQuests or {}
+		for qid, info in pairs(db.weeklyCompleted or {}) do
+			local kTitle, kPts, _, kOneTime = NS.GetKnownQuestMeta(db.knownWeeklyQuests and db.knownWeeklyQuests[qid])
+			local qTitle = (type(info) == "table" and type(info.title) == "string" and info.title ~= "" and info.title)
+				or (kTitle ~= "" and kTitle)
+				or ("#" .. tostring(qid))
+			local qPts = (type(info) == "table" and type(info.pts) == "number" and info.pts > 0 and info.pts)
+				or kPts
+				or self.QUEST_PTS
+			local isOT = (type(info) == "table" and info.oneTime) or kOneTime or NS.IsOneTimeSeasonalQuestTitle(qTitle)
+			if isOT then
+				db.oneTimeCompletedQuests[qid] = { title = qTitle, pts = qPts, weekKey = db.weekKey }
+				if db.knownWeeklyQuests then db.knownWeeklyQuests[qid] = nil end
+			else
+				db.prevWeekCompletedIDs[qid] = { title = qTitle, pts = qPts, weekKey = db.weekKey }
+			end
+		end
+
 		db.weekKey = wk
+		db.weekResetAt = nextReset
 		db.weeklyCompleted = {}
 		db.weeklyChatCompleted = 0
 		db.weeklyChatCompletedPts = 0
 		db.activeWeeklyList = {}
 		self:MarkWeeklyDirty()
+	else
+		db.weekKey = wk
+		if math.abs(nextReset - db.weekResetAt) <= 7200 then
+			db.weekResetAt = nextReset
+		end
 	end
 end
 
@@ -438,22 +578,33 @@ function NS:EnsureDB()
 		self.db.highestRankNumber = math.min(14, math.max(0, self.db.rankNumber or 0))
 		self.db.highestRankName = (type(self.db.rankName) == "string" and self.db.rankName) or ""
 	end
-	if (self.db.weeklySchemaVer or 0) < 2 then
-		self.db.weeklySchemaVer = 2
+	local prevSchemaVer = self.db.weeklySchemaVer or 0
+	if prevSchemaVer < 3 then
+		self.db.weeklySchemaVer = 3
 		self.db.oneTimeCompletedQuests = self.db.oneTimeCompletedQuests or {}
 		self.db.prevWeekCompletedIDs = self.db.prevWeekCompletedIDs or {}
+		local activeSet = {}
+		for i = 1, #(self.db.activeWeeklyList or {}) do
+			local q = self.db.activeWeeklyList[i]
+			if type(q) == "table" and q.id then
+				activeSet[q.id] = true
+				self.db.oneTimeCompletedQuests[q.id] = nil
+			end
+		end
 		local toMove = {}
 		for qid, entry in pairs(self.db.knownWeeklyQuests or {}) do
-			local kTitle, kPts, _, kOneTime = NS.GetKnownQuestMeta(entry, "#" .. tostring(qid))
-			if kOneTime or NS.IsOneTimeSeasonalQuestTitle(kTitle) then
-				table.insert(toMove, { id = qid, title = kTitle, pts = kPts })
+			if not activeSet[qid] then
+				local kTitle, kPts, _, kOneTime = NS.GetKnownQuestMeta(entry, "#" .. tostring(qid))
+				if kOneTime or NS.IsOneTimeSeasonalQuestTitle(kTitle) then
+					table.insert(toMove, { id = qid, title = kTitle, pts = kPts })
+				end
 			end
 		end
 		for i = 1, #toMove do
 			local m = toMove[i]
 			self.db.oneTimeCompletedQuests[m.id] = { title = m.title, pts = m.pts, weekKey = self.db.weekKey or 0 }
 			if self.db.knownWeeklyQuests then self.db.knownWeeklyQuests[m.id] = nil end
-			if self.db.weeklyCompleted and self.db.weeklyCompleted[m.id] and (self.db.weeklyChatCompleted or 0) == 0 then
+			if prevSchemaVer < 2 and self.db.weeklyCompleted and self.db.weeklyCompleted[m.id] and (self.db.weeklyChatCompleted or 0) == 0 then
 				self.db.weeklyCompleted[m.id] = nil
 			end
 		end
@@ -570,6 +721,9 @@ function NS:RecordWeeklyQuestTurnIn(questID, title, pts, verified)
 		self:SetKnownQuestMeta(questID, qTitle, qPts, verified, isOneTime)
 
 		local kTitle, kPts, _, kOneTime = NS.GetKnownQuestMeta(db.knownWeeklyQuests[questID], qTitle)
+		if db.oneTimeCompletedQuests then
+			db.oneTimeCompletedQuests[questID] = nil
+		end
 		if not db.weeklyCompleted[questID] then
 			db.weeklyCompleted[questID] = { title = kTitle, pts = kPts, at = (time and time()) or 0, oneTime = kOneTime }
 			self:Debug(string.format("Semanal completada y aprendida: [%s] %s (+%dp%s)", tostring(questID), kTitle, kPts, kOneTime and ", catch-up/unica" or ""))
@@ -1436,7 +1590,6 @@ loader:SetScript("OnEvent", function(_, event, arg1)
 	if event == "ADDON_LOADED" and arg1 == ADDON_NAME then
 		local db = NS:EnsureDB()
 		if NS.ApplyLocale then NS:ApplyLocale(db.language) end
-		NS:CheckWeeklyRollover()
 	elseif event == "PLAYER_LOGIN" then
 		local db = NS:EnsureDB()
 		if NS.ApplyLocale then NS:ApplyLocale(db.language) end

@@ -17,6 +17,7 @@ local followUpDelay = nil
 local autoFullScanAttempts = 0
 local hookedPvPRoots = {}
 local hookedCharChildren = false
+local recentActiveQuests = {}
 
 -- Buffers reutilizables (sin crear tablas ni closures en cada escaneo)
 local scanNorms = {}
@@ -490,35 +491,29 @@ function NS:SyncCharacterPvPStats()
 		end
 	end
 
+	local apiToday, apiYesterday, apiWeek, apiLastWeek = 0, 0, 0, 0
 	if type(GetPVPSessionStats) == "function" then
 		local okS, hk = pcall(GetPVPSessionStats)
-		if okS and self.IsPlain(hk) and type(hk) == "number" and db.hkToday ~= hk then
-			db.hkToday = hk
-			changed = true
+		if okS and self.IsPlain(hk) and type(hk) == "number" and hk >= 0 then
+			apiToday = hk
 		end
 	end
-
 	if type(GetPVPYesterdayStats) == "function" then
 		local okY, hk = pcall(GetPVPYesterdayStats)
-		if okY and self.IsPlain(hk) and type(hk) == "number" and db.hkYesterday ~= hk then
-			db.hkYesterday = hk
-			changed = true
+		if okY and self.IsPlain(hk) and type(hk) == "number" and hk >= 0 then
+			apiYesterday = hk
 		end
 	end
-
 	if type(GetPVPThisWeekStats) == "function" then
 		local okW, hk = pcall(GetPVPThisWeekStats)
-		if okW and self.IsPlain(hk) and type(hk) == "number" and db.hkWeek ~= hk then
-			db.hkWeek = hk
-			changed = true
+		if okW and self.IsPlain(hk) and type(hk) == "number" and hk >= 0 then
+			apiWeek = hk
 		end
 	end
-
 	if type(GetPVPLastWeekStats) == "function" then
 		local okLW, hk = pcall(GetPVPLastWeekStats)
-		if okLW and self.IsPlain(hk) and type(hk) == "number" and db.hkLastWeek ~= hk then
-			db.hkLastWeek = hk
-			changed = true
+		if okLW and self.IsPlain(hk) and type(hk) == "number" and hk >= 0 then
+			apiLastWeek = hk
 		end
 	end
 
@@ -546,7 +541,59 @@ function NS:SyncCharacterPvPStats()
 			end
 		end
 	end
-	hkLife = math.max(hkLife or 0, db.hkLifetime or 0, db.hkToday or 0, db.hkWeek or 0)
+	hkLife = math.max(hkLife or 0, db.hkLifetime or 0, apiToday or 0)
+
+	if self.scannerInitialized then
+		if self.CheckDailyHKRollover and self:CheckDailyHKRollover(hkLife, apiToday, apiYesterday) then
+			changed = true
+		end
+		if self.CheckWeeklyRollover then
+			self:CheckWeeklyRollover()
+		end
+	end
+
+	if hkLife > 0 and (type(db.hkDayStartLifetime) ~= "number" or db.hkDayStartLifetime < 0 or db.hkDayStartLifetime > hkLife) then
+		db.hkDayStartLifetime = math.max(0, hkLife - apiToday)
+	end
+	if hkLife > 0 and (type(db.hkWeekStartLifetime) ~= "number" or db.hkWeekStartLifetime < 0 or db.hkWeekStartLifetime > hkLife) then
+		db.hkWeekStartLifetime = math.max(0, hkLife - apiToday)
+	end
+
+	local trackedToday = (type(db.hkDayStartLifetime) == "number" and hkLife >= db.hkDayStartLifetime)
+		and (hkLife - db.hkDayStartLifetime) or 0
+	local newHkToday = math.max(apiToday, trackedToday)
+	if db.hkToday ~= newHkToday then
+		db.hkToday = newHkToday
+		changed = true
+	end
+
+	if apiYesterday > (tonumber(db.hkYesterdayTracked) or 0) then
+		db.hkYesterdayTracked = apiYesterday
+	end
+	local newHkYesterday = math.max(apiYesterday, tonumber(db.hkYesterdayTracked) or 0)
+	if db.hkYesterday ~= newHkYesterday then
+		db.hkYesterday = newHkYesterday
+		changed = true
+	end
+
+	local trackedWeek = (type(db.hkWeekStartLifetime) == "number" and hkLife >= db.hkWeekStartLifetime)
+		and (hkLife - db.hkWeekStartLifetime) or 0
+	local newHkWeek = math.max(apiWeek, trackedWeek, newHkToday)
+	if db.hkWeek ~= newHkWeek then
+		db.hkWeek = newHkWeek
+		changed = true
+	end
+
+	if apiLastWeek > (tonumber(db.hkLastWeekTracked) or 0) then
+		db.hkLastWeekTracked = apiLastWeek
+	end
+	local newHkLastWeek = math.max(apiLastWeek, tonumber(db.hkLastWeekTracked) or 0)
+	if db.hkLastWeek ~= newHkLastWeek then
+		db.hkLastWeek = newHkLastWeek
+		changed = true
+	end
+
+	hkLife = math.max(hkLife, db.hkToday or 0, db.hkWeek or 0)
 	if hkLife > 0 and db.hkLifetime ~= hkLife then
 		db.hkLifetime = hkLife
 		changed = true
@@ -1035,6 +1082,16 @@ function NS:ScanWeeklyPvPQuests()
 	db.oneTimeCompletedQuests = db.oneTimeCompletedQuests or {}
 	db.prevWeekCompletedIDs = db.prevWeekCompletedIDs or {}
 
+	-- Snapshot de misiones activas previas (evita race condition si QUEST_REMOVED llega antes de QUEST_TURNED_IN)
+	local prevActiveSet = {}
+	for i = 1, #(db.activeWeeklyList or {}) do
+		local pq = db.activeWeeklyList[i]
+		if type(pq) == "table" and pq.id then
+			prevActiveSet[pq.id] = pq
+			recentActiveQuests[pq.id] = pq
+		end
+	end
+
 	-- Fase A: Resolucion empirica post-reset (si IsQuestFlaggedCompleted sigue true tras cambiar semana -> mision unica)
 	local resolvedPrev = nil
 	for qid, info in pairs(db.prevWeekCompletedIDs) do
@@ -1055,26 +1112,6 @@ function NS:ScanWeeklyPvPQuests()
 		end
 	end
 
-	-- Fase B: Solo misiones semanales repetibles cuentan al verificar IsQuestFlaggedCompleted
-	local archiveFromKnown = nil
-	for qid, entry in pairs(db.knownWeeklyQuests or {}) do
-		local kTitle, kPts, _, kOneTime = NS.GetKnownQuestMeta(entry, "#" .. tostring(qid))
-		if kOneTime or db.oneTimeCompletedQuests[qid] or NS.IsOneTimeSeasonalQuestTitle(kTitle) then
-			if SafeIsQuestFlaggedCompleted(qid) and not db.weeklyCompleted[qid] and not db.oneTimeCompletedQuests[qid] then
-				archiveFromKnown = archiveFromKnown or {}
-				archiveFromKnown[qid] = { title = kTitle, pts = kPts }
-			end
-		elseif SafeIsQuestFlaggedCompleted(qid) and not db.weeklyCompleted[qid] then
-			db.weeklyCompleted[qid] = { title = kTitle, pts = kPts, at = (time and time()) or 0 }
-		end
-	end
-	if archiveFromKnown then
-		for qid, info in pairs(archiveFromKnown) do
-			db.oneTimeCompletedQuests[qid] = { title = info.title, pts = info.pts, weekKey = db.weekKey or 0 }
-			if db.knownWeeklyQuests then db.knownWeeklyQuests[qid] = nil end
-		end
-	end
-
 	local function buildQuestEntry(qid, title, ready, progText, detPts, detVer)
 		local _, knownPts, knownVer = NS.GetKnownQuestMeta(qid and db.knownWeeklyQuests and db.knownWeeklyQuests[qid])
 		local pts, verified
@@ -1090,7 +1127,7 @@ function NS:ScanWeeklyPvPQuests()
 		if qid and qid > 0 then
 			self:SetKnownQuestMeta(qid, title, pts, verified)
 		end
-		return {
+		local entry = {
 			id = qid,
 			title = title,
 			ready = ready,
@@ -1099,9 +1136,15 @@ function NS:ScanWeeklyPvPQuests()
 			verified = verified,
 			oneTime = NS.IsOneTimeSeasonalQuestTitle(title),
 		}
+		if qid and qid > 0 then
+			recentActiveQuests[qid] = entry
+		end
+		return entry
 	end
 
+	-- Fase C: Registro actual (se ejecuta antes que Fase B para nunca archivar misiones aun activas)
 	local activeList = {}
+	local newActiveSet = {}
 	local repeatableActiveCount = 0
 	if type(GetNumQuestLogEntries) == "function" and type(GetQuestLogTitle) == "function" then
 		local okN, numEntries = pcall(GetNumQuestLogEntries)
@@ -1114,6 +1157,7 @@ function NS:ScanWeeklyPvPQuests()
 						local ready, progText = ExtractQuestProgress(i, isComplete, qid)
 						local item = buildQuestEntry(qid, title, ready, progText, detPts, detVer)
 						table.insert(activeList, item)
+						if qid then newActiveSet[qid] = true end
 						if not item.oneTime then
 							repeatableActiveCount = repeatableActiveCount + 1
 						end
@@ -1139,6 +1183,7 @@ function NS:ScanWeeklyPvPQuests()
 						local ready, progText = ExtractQuestProgress(i, isComp, qid)
 						local item = buildQuestEntry(qid, title, ready, progText, detPts, detVer)
 						table.insert(activeList, item)
+						if qid then newActiveSet[qid] = true end
 						if not item.oneTime then
 							repeatableActiveCount = repeatableActiveCount + 1
 						end
@@ -1152,6 +1197,35 @@ function NS:ScanWeeklyPvPQuests()
 	db.detectedQuests = self.Clamp(#activeList, 0, 10)
 	if repeatableActiveCount > (db.expectedWeeklies or 1) then
 		db.expectedWeeklies = repeatableActiveCount
+	end
+
+	-- Detectar entregas ocurridas en esta sesion (mision que estaba activa y acaba de completarse)
+	for qid, info in pairs(prevActiveSet) do
+		if not newActiveSet[qid] and SafeIsQuestFlaggedCompleted(qid) and not db.weeklyCompleted[qid] then
+			self:RecordWeeklyQuestTurnIn(qid, info.title, info.pts, info.verified)
+		end
+	end
+
+	-- Fase B: Solo misiones semanales repetibles cuentan al verificar IsQuestFlaggedCompleted (excluyendo activas y recien entregadas)
+	local archiveFromKnown = nil
+	for qid, entry in pairs(db.knownWeeklyQuests or {}) do
+		if not newActiveSet[qid] and not prevActiveSet[qid] then
+			local kTitle, kPts, _, kOneTime = NS.GetKnownQuestMeta(entry, "#" .. tostring(qid))
+			if kOneTime or db.oneTimeCompletedQuests[qid] or NS.IsOneTimeSeasonalQuestTitle(kTitle) then
+				if SafeIsQuestFlaggedCompleted(qid) and not db.weeklyCompleted[qid] and not db.oneTimeCompletedQuests[qid] then
+					archiveFromKnown = archiveFromKnown or {}
+					archiveFromKnown[qid] = { title = kTitle, pts = kPts }
+				end
+			elseif SafeIsQuestFlaggedCompleted(qid) and not db.weeklyCompleted[qid] then
+				db.weeklyCompleted[qid] = { title = kTitle, pts = kPts, at = (time and time()) or 0 }
+			end
+		end
+	end
+	if archiveFromKnown then
+		for qid, info in pairs(archiveFromKnown) do
+			db.oneTimeCompletedQuests[qid] = { title = info.title, pts = info.pts, weekKey = db.weekKey or 0 }
+			if db.knownWeeklyQuests then db.knownWeeklyQuests[qid] = nil end
+		end
 	end
 
 	self:MarkWeeklyDirty()
@@ -1776,6 +1850,17 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 				matchedTitle, matchedPts, matchedVer = NS.GetKnownQuestMeta(db.knownWeeklyQuests[qid])
 				if matchedTitle == "" then matchedTitle = nil end
 			end
+			if not matchedTitle and recentActiveQuests[qid] then
+				local rq = recentActiveQuests[qid]
+				matchedTitle = rq.title
+				matchedPts = rq.pts
+				matchedVer = rq.verified and true or false
+			end
+			if not matchedTitle and db.oneTimeCompletedQuests and db.oneTimeCompletedQuests[qid] then
+				local oq = db.oneTimeCompletedQuests[qid]
+				matchedTitle = oq.title
+				matchedPts = oq.pts
+			end
 			if not matchedTitle then
 				for i = 1, #(db.activeWeeklyList or {}) do
 					local q = db.activeWeeklyList[i]
@@ -1789,6 +1874,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 			end
 			NS.lastTurnedInQuest = { id = qid, title = matchedTitle, pts = matchedPts, verified = matchedVer, at = now }
 			if matchedTitle then
+				if db.oneTimeCompletedQuests then
+					db.oneTimeCompletedQuests[qid] = nil
+				end
 				NS:RecordWeeklyQuestTurnIn(qid, matchedTitle, matchedPts, matchedVer)
 			end
 		end
