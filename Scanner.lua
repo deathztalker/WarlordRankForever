@@ -36,6 +36,7 @@ local pGroupOwner = {}
 local pGroupOwnerName = {}
 
 local PVP_ROOT_NAMES = {
+	"PVPRankFrame",
 	"PVPFrame",
 	"HonorFrame",
 	"PVPParentFrame",
@@ -248,12 +249,6 @@ function NS:ResetAutoScanFlag()
 	autoFullScanAttempts = 0
 end
 
-function NS:HookPvPFrame(f)
-	if f then
-		HookFrameOnce(f)
-	end
-end
-
 function NS:GetCachedPvPFrame()
 	if cachedFrameObj and not (cachedFrameObj.IsForbidden and cachedFrameObj:IsForbidden()) then
 		return cachedFrameObj
@@ -293,6 +288,12 @@ local function HookFrameOnce(f)
 			autoFullScanAttempts = 0
 		end
 	end)
+end
+
+function NS:HookPvPFrame(f)
+	if f then
+		HookFrameOnce(f)
+	end
 end
 
 local function HookChildrenVararg(ok, ...)
@@ -1344,7 +1345,7 @@ local function ExtractFromStrings(db)
 			for i = 1, scanCount do
 				local norm = scanNorms[i]
 				local owner = scanOwners[i]
-				local inPvPRoot = owner and (not IsOwnAddonFrame(owner)) and (IsDescendantOf(owner, _G.PVPFrame) or IsDescendantOf(owner, _G.HonorFrame) or IsDescendantOf(owner, _G.PVPParentFrame))
+				local inPvPRoot = owner and (not IsOwnAddonFrame(owner)) and (IsDescendantOf(owner, _G.PVPRankFrame) or IsDescendantOf(owner, _G.PVPFrame) or IsDescendantOf(owner, _G.HonorFrame) or IsDescendantOf(owner, _G.PVPParentFrame))
 				if inPvPRoot then
 					local aStr, bStr = string.match(norm, "(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
 					local aVal = aStr and NS.ParseNumber(aStr)
@@ -1761,7 +1762,7 @@ function NS:InitScanner()
 	end
 	if type(_G.PanelTemplates_SetTab) == "function" then
 		hooksecurefunc("PanelTemplates_SetTab", function(f)
-			if f == _G.CharacterFrame or f == _G.PVPFrame or f == _G.PVPParentFrame then
+			if f == _G.CharacterFrame or f == _G.PVPRankFrame or f == _G.PVPFrame or f == _G.PVPParentFrame then
 				NS:ScheduleScan(0.15, true)
 			end
 		end)

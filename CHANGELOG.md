@@ -1,5 +1,10 @@
 # Changelog
 
+## v4.3.3
+- **Fixed `Scanner.lua:HookPvPFrame` Lua Error & Added `PVPRankFrame` Native Support (`Scanner.lua`, `UI.lua`, `EmbedPvP.lua`):**
+  - Fixed `attempt to call a nil value` inside `NS:HookPvPFrame` by moving its definition below `local function HookFrameOnce`.
+  - Added WoW Forever's native `PVPRankFrame` directly into `PVP_ROOT_NAMES`, `PVP_WATCH_NAMES`, `ResolveEmbedFrames`, `FindPvPAnchor`, `ResolveToggleHost`, `ExtractFromStrings`, and `PanelTemplates_SetTab`.
+
 ## v4.3.2
 - **Native WoW Forever `C_MajorFactions` PvP Rank API (`Core.lua`, `Scanner.lua`):**
   - Integrated `C_MajorFactions.GetMajorFactionProgressionInfo(2800)` (with `GetMajorFactionData` fallback) and `Enum.PvPRanks` (`GetLocalizedRankTitle`) — the native engine API used by WoW Forever `16001` for seasonal PvP Ranks — reading live `renownLevel`, `renownReputationEarned`, and `renownLevelThreshold` directly without even needing to open the PvP frame.

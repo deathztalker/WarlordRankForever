@@ -29,7 +29,8 @@ local function ResolveEmbedFrames()
 	if not SafeShown then return nil, nil end
 
 	local host = nil
-	if SafeShown(_G.PVPFrame) then host = _G.PVPFrame
+	if SafeShown(_G.PVPRankFrame) then host = _G.PVPRankFrame
+	elseif SafeShown(_G.PVPFrame) then host = _G.PVPFrame
 	elseif SafeShown(_G.HonorFrame) then host = _G.HonorFrame
 	elseif SafeShown(_G.PVPParentFrame) then host = _G.PVPParentFrame
 	elseif NS.GetCachedPvPFrame then

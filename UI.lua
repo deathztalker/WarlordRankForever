@@ -29,6 +29,7 @@ local barLerpFrame = CreateFrame("Frame")
 barLerpFrame:Hide()
 
 local PVP_WATCH_NAMES = {
+	"PVPRankFrame",
 	"PVPFrame",
 	"HonorFrame",
 	"PVPParentFrame",
@@ -401,6 +402,7 @@ end
 local function FindPvPAnchor()
 	local charShown = SafeShown(_G.CharacterFrame)
 	local charX = charShown and 38 or -32
+	if SafeShown(_G.PVPRankFrame) then return _G.PVPRankFrame, charX, -12 end
 	if SafeShown(_G.PVPFrame) then return _G.PVPFrame, charX, -12 end
 	if SafeShown(_G.HonorFrame) then return _G.HonorFrame, charX, -12 end
 	if SafeShown(_G.PVPParentFrame) then return _G.PVPParentFrame, 6, 0 end
@@ -420,7 +422,7 @@ function NS:HasVisiblePvPAnchor()
 end
 
 local function ResolveToggleHost()
-	local host = _G.PVPFrame or _G.HonorFrame or _G.PVPParentFrame
+	local host = _G.PVPRankFrame or _G.PVPFrame or _G.HonorFrame or _G.PVPParentFrame
 	if not host and NS.GetCachedPvPFrame then
 		local cached = NS:GetCachedPvPFrame()
 		if cached and cached ~= _G.CharacterFrame then

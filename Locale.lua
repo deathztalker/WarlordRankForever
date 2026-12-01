@@ -207,7 +207,7 @@ LOCALES.enUS = {
 	TT_CLICK_STATS = "Click: view full HK & History stats",
 	TT_CLICK_LANG = "Left-click: cycle language · Right-click: Auto",
 
-	LOADED = "v4.3.2 loaded (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
+	LOADED = "v4.3.3 loaded (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
 	SCAN_OK = "Scan complete:",
 	SCAN_NONE = "No visible rank data found. Open Honor/PvP and click [S] or run /wr scan.",
 	AUTO_OK = "100% automatic mode restored.",
@@ -423,7 +423,7 @@ LOCALES.esES = {
 	TT_CLICK_STATS = "Clic: ver historial y HK totales",
 	TT_CLICK_LANG = "Clic izq: cambiar idioma · Clic der: Auto",
 
-	LOADED = "v4.3.2 cargado (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
+	LOADED = "v4.3.3 cargado (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
 	SCAN_OK = "Escaneo completado:",
 	SCAN_NONE = "No se detectó texto visible. Abre Honor/PvP y pulsa [S] o /wr scan.",
 	AUTO_OK = "Modo 100% automático restaurado.",
@@ -639,7 +639,7 @@ LOCALES.ptBR = {
 	TT_CLICK_STATS = "Clique: ver histórico e HK totais",
 	TT_CLICK_LANG = "Clique esq: trocar idioma · Clique dir: Auto",
 
-	LOADED = "v4.3.2 carregado (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
+	LOADED = "v4.3.3 carregado (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
 	SCAN_OK = "Escaneamento concluído:",
 	SCAN_NONE = "Nenhum dado visível. Abra Honra/JxJ e clique [S] ou /wr scan.",
 	AUTO_OK = "Modo 100% automático restaurado.",
@@ -855,7 +855,7 @@ LOCALES.deDE = {
 	TT_CLICK_STATS = "Klick: Verlauf & Gesamt-ES anzeigen",
 	TT_CLICK_LANG = "Linksklick: Sprache wechseln · Rechtsklick: Auto",
 
-	LOADED = "v4.3.2 geladen (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
+	LOADED = "v4.3.3 geladen (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
 	SCAN_OK = "Scan abgeschlossen:",
 	SCAN_NONE = "Keine sichtbaren Rangdaten. Öffne Ehre/PvP und klicke [S].",
 	AUTO_OK = "100% Automatik wiederhergestellt.",
@@ -1071,7 +1071,7 @@ LOCALES.frFR = {
 	TT_CLICK_STATS = "Clic : voir l'historique et VH totales",
 	TT_CLICK_LANG = "Clic gauche : changer langue · Clic droit : Auto",
 
-	LOADED = "v4.3.2 chargé (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
+	LOADED = "v4.3.3 chargé (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
 	SCAN_OK = "Scan terminé :",
 	SCAN_NONE = "Aucune donnée visible. Ouvrez Honneur/JcJ et cliquez [S].",
 	AUTO_OK = "Mode 100% automatique rétabli.",
@@ -1287,7 +1287,7 @@ LOCALES.ruRU = {
 	TT_CLICK_STATS = "Клик: история и общие ПП",
 	TT_CLICK_LANG = "ЛКМ: сменить язык · ПКМ: Авто",
 
-	LOADED = "v4.3.2 загружен (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
+	LOADED = "v4.3.3 загружен (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
 	SCAN_OK = "Скан завершен:",
 	SCAN_NONE = "Данные не найдены. Откройте окно PvP и нажмите [S].",
 	AUTO_OK = "100% авто-режим восстановлен.",
@@ -1503,7 +1503,7 @@ LOCALES.zhCN = {
 	TT_CLICK_STATS = "点击: 查看完整击杀与历史",
 	TT_CLICK_LANG = "左键: 切换语言 · 右键: 自动",
 
-	LOADED = "v4.3.2 已加载 (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
+	LOADED = "v4.3.3 已加载 (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
 	SCAN_OK = "扫描完成:",
 	SCAN_NONE = "未检测到数据。请打开荣誉/PvP面板并点击 [S]。",
 	AUTO_OK = "已恢复 100% 自动模式。",
