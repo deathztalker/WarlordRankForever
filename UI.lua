@@ -18,6 +18,7 @@ local lastTarget = nil
 local lastOffX = nil
 local lastOffY = nil
 local lastHostShown = nil
+local lastAnyPvPShown = false
 local lastStatusState = nil
 local pvpToggleBtn = nil
 local minimapBtn = nil
@@ -533,6 +534,15 @@ function NS:UpdateDockLayout()
 
 	local docked = db.docked and true or false
 	local shownOpt = (db.shown ~= false)
+	local anyPvPShown = (FindPvPAnchor() ~= nil)
+	if anyPvPShown and not lastAnyPvPShown then
+		lastAnyPvPShown = true
+		if self.ResetAutoScanFlag then self:ResetAutoScanFlag() end
+		if self.ScheduleScan then self:ScheduleScan(0.15, true) end
+	elseif not anyPvPShown and lastAnyPvPShown then
+		lastAnyPvPShown = false
+		if self.ResetAutoScanFlag then self:ResetAutoScanFlag() end
+	end
 
 	if docked then
 		local anchor, offX, offY = FindPvPAnchor()

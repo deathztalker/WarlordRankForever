@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.3.1
+- **Fixed Faction `2800` `-750` Offset & Official Rank Floor Self-Healing (`Core.lua`, `Scanner.lua`):**
+  - Fixed a bug in `TrySyncFromReputationAPI()` where raw Faction `2800` (*Puntos de rango JcJ*) `standing` starts at Rank 1 (`0` instead of `750`, i.e., `totalPoints - 750`), which could temporarily pull a Rank 3+ character back down to Rank 2 (`330/1050` / `1980/8400` instead of `30/1200` / `2730/8400`). Reputation sync now uses threshold bounds (`standing - reactionThreshold` / `nextThreshold - reactionThreshold`) + `GetRankByRequiredPoints()` so derived points are always exact.
+  - Added `GetRankCumStart()`, `GetRankByRequiredPoints()`, and `GetOfficialRankNumber()` (`UnitPVPRank("player")`), automatically self-healing `totalPoints` whenever saved points fall below the official rank floor (`2,700` at Rank 3, etc.).
+- **Guaranteed Auto-Scan When Opening PvP (`EmbedPvP.lua`, `UI.lua`, `Scanner.lua`):**
+  - Trigger `ScheduleScan(0.15, true)` whenever the embedded PvP view appears (`wasEmbedShown`) or `FindPvPAnchor()` opens—even when the 3-tab side panel (`db.shown == false`) is collapsed/closed.
+  - Replaced single-shot `didAutoFullScanThisOpen` lock with `autoFullScanAttempts` and added hooks for `TogglePVPUI`, `ToggleHonorFrame`, `PVPFrame_ToggleFrame`, and `Blizzard_PVPUI` `ADDON_LOADED`.
+
 ## v4.3.0
 - **Exact WoW Forever 14-Rank Progression Table (`24,750` Rank Points):**
   - Replaced the linear `750 + rank * 150` fallback (which summed to `24,150`) with the exact verified WoW Forever 14-rank table summing to **exact `24,750` points**, including the higher late-rank steps (`R10->R11 = 2,350`, `R11->R12 = 2,500`, `R12->R13 = 2,650`, `R13->R14 = 3,000`), cumulative milestones, and weekly season cap schedule (`SEASON_CAPS`).

@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "4.3.0"
+NS.VERSION = "4.3.1"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -665,6 +665,42 @@ function NS:GetExpectedRankMax(rankNum)
 	return 750 + (r * 150), false
 end
 
+function NS:GetRankCumStart(rankNum)
+	local r = math.max(0, math.min(14, math.floor(tonumber(rankNum) or 0)))
+	local cum = 0
+	for i = 0, r - 1 do
+		cum = cum + self:GetExpectedRankMax(i)
+	end
+	return cum
+end
+
+function NS:GetRankByRequiredPoints(reqPts)
+	reqPts = tonumber(reqPts)
+	if not reqPts or reqPts <= 0 then return nil, nil end
+	for r = 0, 13 do
+		if self:GetExpectedRankMax(r) == reqPts then
+			return r, self:GetRankCumStart(r)
+		end
+	end
+	return nil, nil
+end
+
+function NS:GetOfficialRankNumber()
+	if type(_G.UnitPVPRank) ~= "function" then return nil end
+	local okR, rankID = pcall(_G.UnitPVPRank, "player")
+	if not okR or not self.IsPlain(rankID) or type(rankID) ~= "number" or rankID < 5 then
+		return nil
+	end
+	local rNum = rankID - 4
+	if type(_G.GetPVPRankInfo) == "function" then
+		local okI, _, apiNum = pcall(_G.GetPVPRankInfo, rankID, "player")
+		if okI and self.IsPlain(apiNum) and type(apiNum) == "number" and apiNum > 0 then
+			rNum = apiNum
+		end
+	end
+	return rNum
+end
+
 function NS:GetRankFromTotalPoints(totalPts)
 	local pts = math.max(0, math.floor(tonumber(totalPts) or 0))
 	local cumStart = 0
@@ -691,9 +727,50 @@ function NS:SyncRankFromTotalPoints(force)
 		return false
 	end
 
-	local rNum, rCur, rMax = self:GetRankFromTotalPoints(tot)
-	local oldRank = db.rankNumber or 0
+	local officialRank = not force and self:GetOfficialRankNumber() or nil
 	local changed = false
+	local oldRank = db.rankNumber or 0
+
+	if officialRank and officialRank > 0 then
+		local floorPts = self:GetRankCumStart(officialRank)
+		if tot < floorPts then
+			local expMax, verified = self:GetExpectedRankMax(officialRank)
+			local cur = math.max(0, tonumber(db.rankCurrent) or 0)
+			if officialRank >= 14 then
+				expMax = 0
+				cur = 0
+			elseif expMax > 0 then
+				if (db.rankNumber or 0) ~= officialRank or cur >= expMax then
+					if type(_G.GetPVPRankProgress) == "function" then
+						local okP, pct = pcall(_G.GetPVPRankProgress)
+						if okP and self.IsPlain(pct) and type(pct) == "number" and pct >= 0 and pct <= 1 then
+							cur = math.floor(pct * expMax + 0.5)
+						else
+							cur = cur % expMax
+						end
+					else
+						cur = cur % expMax
+					end
+				end
+			end
+			if db.rankNumber ~= officialRank or db.rankCurrent ~= cur or db.rankMax ~= expMax or db.rankMaxRank ~= officialRank or db.totalPoints ~= (floorPts + cur) then
+				db.rankNumber = officialRank
+				db.rankCurrent = cur
+				db.rankMax = expMax
+				db.rankMaxRank = officialRank
+				db.rankMaxVerified = verified
+				db.totalPoints = floorPts + cur
+				changed = true
+			end
+			if officialRank > (db.highestRankNumber or 0) then
+				db.highestRankNumber = officialRank
+				changed = true
+			end
+			return changed
+		end
+	end
+
+	local rNum, rCur, rMax = self:GetRankFromTotalPoints(tot)
 
 	if db.rankNumber ~= rNum then
 		db.rankNumber = rNum

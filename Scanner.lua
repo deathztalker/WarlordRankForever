@@ -14,7 +14,7 @@ scanFrame:Hide()
 
 local pendingDelay = nil
 local followUpDelay = nil
-local didAutoFullScanThisOpen = false
+local autoFullScanAttempts = 0
 local hookedPvPRoots = {}
 local hookedCharChildren = false
 
@@ -245,7 +245,13 @@ local function IsOwnAddonFrame(frame)
 end
 
 function NS:ResetAutoScanFlag()
-	didAutoFullScanThisOpen = false
+	autoFullScanAttempts = 0
+end
+
+function NS:HookPvPFrame(f)
+	if f then
+		HookFrameOnce(f)
+	end
 end
 
 function NS:GetCachedPvPFrame()
@@ -284,7 +290,7 @@ local function HookFrameOnce(f)
 	end)
 	f:HookScript("OnHide", function()
 		if not IsPvPFrameShown() then
-			didAutoFullScanThisOpen = false
+			autoFullScanAttempts = 0
 		end
 	end)
 end
@@ -357,7 +363,7 @@ function NS:SyncCharacterPvPStats()
 			db.rankMaxVerified = verified and true or false
 		end
 		if rankChanged then
-			didAutoFullScanThisOpen = false
+			autoFullScanAttempts = 0
 			if self.ScheduleScan then self:ScheduleScan(0.2, true) end
 		end
 	end
@@ -369,12 +375,26 @@ function NS:SyncCharacterPvPStats()
 			if pctDiff then
 				db.rankProgressPct = pct
 			end
-			if (db.rankMax or 0) > 0 and (rankChanged or (db.rankCurrent or 0) == 0 or (not db.rankMaxVerified and pctDiff)) then
+			if (db.rankMax or 0) > 0 and (rankChanged or (db.rankCurrent or 0) == 0 or (db.rankCurrent or 0) >= db.rankMax or (not db.rankMaxVerified and pctDiff)) then
 				local estCur = math.floor(pct * db.rankMax + 0.5)
 				if estCur ~= (db.rankCurrent or 0) then
 					db.rankCurrent = estCur
 					changed = true
 				end
+			end
+		end
+	end
+
+	if (db.rankNumber or 0) > 0 and self.GetRankCumStart then
+		local floorPts = self:GetRankCumStart(db.rankNumber)
+		if (db.totalPoints or 0) < floorPts then
+			if (db.rankMax or 0) > 0 and (db.rankCurrent or 0) >= db.rankMax then
+				db.rankCurrent = math.floor((db.rankProgressPct or 0) * db.rankMax + 0.5)
+			end
+			local healedTot = floorPts + math.max(0, tonumber(db.rankCurrent) or 0)
+			if db.totalPoints ~= healedTot then
+				db.totalPoints = healedTot
+				changed = true
 			end
 		end
 	end
@@ -542,17 +562,16 @@ function NS:TrySyncFromCurrencyAPI()
 	return updated
 end
 
--- Sonda segura a Faction ID 2800 ("Puntos de rango JcJ") via API de Reputacion / Friendship
+-- Sonda segura a Faction ID 2800 ("Puntos de rango JcJ") via API de Friendship (usando umbrales para evitar offset -750)
 function NS:TrySyncFromReputationAPI()
 	local db = self:EnsureDB()
 	local fid = self.RANK_FACTION_ID or 2800
 	local standing, reacMin, nextThresh = nil, nil, nil
-	local maxTarget = tonumber(db.r14Target) or self.R14_TARGET or 24750
 
 	if _G.C_GossipInfo and type(_G.C_GossipInfo.GetFriendshipReputation) == "function" then
 		local okF, info = pcall(_G.C_GossipInfo.GetFriendshipReputation, fid)
 		if okF and self.IsPlain(info) and type(info) == "table" then
-			if self.IsPlain(info.standing) and type(info.standing) == "number" and info.standing > 0 then
+			if self.IsPlain(info.standing) and type(info.standing) == "number" and info.standing >= 0 then
 				standing = info.standing
 			end
 			if self.IsPlain(info.reactionThreshold) and type(info.reactionThreshold) == "number" then
@@ -564,52 +583,54 @@ function NS:TrySyncFromReputationAPI()
 		end
 	end
 
-	if not standing and _G.C_Reputation and type(_G.C_Reputation.GetFactionDataByID) == "function" then
-		local okR, data = pcall(_G.C_Reputation.GetFactionDataByID, fid)
-		if okR and self.IsPlain(data) and type(data) == "table" then
-			local val = self.IsPlain(data.currentStanding) and type(data.currentStanding) == "number" and data.currentStanding or nil
-			if val and val > 0 then
-				standing = val
-			end
-		end
-	elseif not standing and type(_G.GetFactionInfoByID) == "function" then
-		local okG, _, _, _, _, _, barValue = pcall(_G.GetFactionInfoByID, fid)
-		if okG and self.IsPlain(barValue) and type(barValue) == "number" and barValue > 0 then
-			standing = barValue
-		end
+	-- Nota: standing bruto de Faction 2800 empieza en 0 al Rango 1 (totalPoints - 750); nunca usarlo sin umbrales reales
+	if not (standing and reacMin and nextThresh and nextThresh > reacMin) then
+		return false
 	end
 
-	if not standing or standing <= 0 or standing > maxTarget then
+	local span = nextThresh - reacMin
+	if span < 750 or span > 3500 or standing < reacMin or standing > nextThresh then
+		return false
+	end
+
+	local nowSec = (time and time()) or 0
+	if (nowSec - (db.lastRankScanAt or 0)) <= 2 then
+		return false
+	end
+
+	local cur = standing - reacMin
+	local rNum, cumStart = nil, nil
+	if self.GetRankByRequiredPoints then
+		rNum, cumStart = self:GetRankByRequiredPoints(span)
+	end
+	local officialRank = self.GetOfficialRankNumber and self:GetOfficialRankNumber() or nil
+	if officialRank and officialRank > 0 and rNum and rNum < officialRank then
 		return false
 	end
 
 	local updated = false
-	if standing >= (db.totalPoints or 0) or (db.totalPoints or 0) == 0 then
-		if db.totalPoints ~= standing then
-			db.totalPoints = standing
-			updated = true
-			if self.SyncRankFromTotalPoints then
-				self:SyncRankFromTotalPoints(false)
-			end
-		end
+	if db.rankCurrent ~= cur or db.rankMax ~= span then
+		db.rankCurrent = cur
+		db.rankMax = span
+		updated = true
 	end
-
-	if reacMin and nextThresh and nextThresh > reacMin then
-		local span = nextThresh - reacMin
-		if span >= 500 and span <= 4000 and standing >= reacMin then
-			local cur = standing - reacMin
-			local nowSec = (time and time()) or 0
-			if (nowSec - (db.lastRankScanAt or 0)) > 2 and (db.rankCurrent ~= cur or db.rankMax ~= span) then
-				db.rankCurrent = cur
-				db.rankMax = span
-				updated = true
-			end
+	if rNum and db.rankNumber ~= rNum and (not officialRank or rNum >= officialRank) then
+		db.rankNumber = rNum
+		db.rankMaxRank = rNum
+		updated = true
+	end
+	if cumStart ~= nil then
+		local derivedTotal = cumStart + cur
+		local floorPts = (officialRank and officialRank > 0 and self.GetRankCumStart) and self:GetRankCumStart(officialRank) or 0
+		if derivedTotal >= floorPts and derivedTotal > 0 and db.totalPoints ~= derivedTotal then
+			db.totalPoints = derivedTotal
+			updated = true
 		end
 	end
 
 	if updated then
-		db.lastScanAt = (time and time()) or db.lastScanAt or 0
-		self:Debug(string.format("Sync Faction %d: Total %d (R%d %d/%d)", fid, db.totalPoints or 0, db.rankNumber or 0, db.rankCurrent or 0, db.rankMax or 0))
+		db.lastScanAt = nowSec
+		self:Debug(string.format("Sync Faction %d (umbrales): Total %d (R%d %d/%d)", fid, db.totalPoints or 0, db.rankNumber or 0, db.rankCurrent or 0, db.rankMax or 0))
 		if self.RefreshUI then self:RefreshUI() end
 	end
 	return updated
@@ -1272,6 +1293,14 @@ local function ExtractFromStrings(db)
 			db.rankMaxRank = db.rankNumber
 			db.rankMaxVerified = true
 		end
+		if not gotTotal and (db.rankNumber or 0) > 0 and NS.GetRankCumStart then
+			local estTot = NS:GetRankCumStart(db.rankNumber) + math.max(0, tonumber(db.rankCurrent) or 0)
+			local floorPts = NS:GetRankCumStart(db.rankNumber)
+			if estTot > (db.totalPoints or 0) or (db.totalPoints or 0) < floorPts then
+				db.totalPoints = estTot
+				updated = true
+			end
+		end
 	elseif gotTotal and not gotRankPts and NS.SyncRankFromTotalPoints then
 		if NS:SyncRankFromTotalPoints(false) then
 			updated = true
@@ -1378,15 +1407,18 @@ function NS:ScanPvPUI(forceFull)
 	end
 
 	-- Solo usar EnumerateFrames cuando falta alguno de los datos clave o al solicitar escaneo completo
-	local allowAutoFull = IsPvPFrameShown() and not didAutoFullScanThisOpen
-	if forceFull or ((not gotTotal or not gotRankPts) and allowAutoFull) or (not gotRankPts and not db.rankMaxVerified and IsPvPFrameShown()) then
-		didAutoFullScanThisOpen = true
+	local allowAutoFull = IsPvPFrameShown() and autoFullScanAttempts < 2
+	if forceFull or ((not gotTotal or not gotRankPts) and allowAutoFull) or (not gotRankPts and not db.rankMaxVerified and IsPvPFrameShown() and autoFullScanAttempts < 3) then
+		autoFullScanAttempts = autoFullScanAttempts + 1
 		ResetScanBuffers()
 		EnumerateAllVisibleFrames()
 		local fullTotal, fullRank, fullChanged = ExtractFromStrings(db)
 		gotTotal = gotTotal or fullTotal
 		gotRankPts = gotRankPts or fullRank
 		changed = changed or fullChanged
+		if fullTotal and fullRank then
+			autoFullScanAttempts = 2
+		end
 	end
 
 	if db.debug and scanCount > 0 then
@@ -1419,9 +1451,26 @@ function NS:DumpPvPUI()
 	if _G.C_GossipInfo and type(_G.C_GossipInfo.GetFriendshipReputation) == "function" then
 		local okF, finfo = pcall(_G.C_GossipInfo.GetFriendshipReputation, fid)
 		if okF and self.IsPlain(finfo) and type(finfo) == "table" and finfo.standing then
-			self.Print(string.format("  Faction %d: standing=%s | min=%s | next=%s",
+			self.Print(string.format("  Faction %d (Friend): standing=%s | min=%s | next=%s",
 				fid, tostring(finfo.standing), tostring(finfo.reactionThreshold), tostring(finfo.nextThreshold)))
 		end
+	end
+	if _G.C_Reputation and type(_G.C_Reputation.GetFactionDataByID) == "function" then
+		local okR, rdata = pcall(_G.C_Reputation.GetFactionDataByID, fid)
+		if okR and self.IsPlain(rdata) and type(rdata) == "table" and rdata.currentStanding ~= nil then
+			self.Print(string.format("  Faction %d (Rep): currentStanding=%s | thresh=%s | next=%s",
+				fid, tostring(rdata.currentStanding), tostring(rdata.currentReactionThreshold), tostring(rdata.nextThreshold)))
+		end
+	elseif type(_G.GetFactionInfoByID) == "function" then
+		local okG, fName, _, _, _, _, barVal = pcall(_G.GetFactionInfoByID, fid)
+		if okG and self.IsPlain(barVal) and barVal ~= nil then
+			self.Print(string.format("  Faction %d (Legacy): %s = %s", fid, tostring(fName), tostring(barVal)))
+		end
+	end
+	if self.GetOfficialRankNumber then
+		local offR = self:GetOfficialRankNumber()
+		local pct = (type(_G.GetPVPRankProgress) == "function") and select(2, pcall(_G.GetPVPRankProgress)) or nil
+		self.Print(string.format("  UnitPVPRank: R%s | Progress: %s", tostring(offR or 0), tostring(pct or "?")))
 	end
 
 	ResetScanBuffers()
@@ -1480,6 +1529,7 @@ SafeRegisterEvent(eventFrame, "QUEST_TURNED_IN")
 SafeRegisterEvent(eventFrame, "QUEST_DETAIL")
 SafeRegisterEvent(eventFrame, "QUEST_PROGRESS")
 SafeRegisterEvent(eventFrame, "QUEST_COMPLETE")
+SafeRegisterEvent(eventFrame, "ADDON_LOADED")
 
 eventFrame:SetScript("OnEvent", function(_, event, arg1)
 	if event == "CHAT_MSG_SYSTEM" or event == "CHAT_MSG_COMBAT_HONOR_GAIN" or event == "CHAT_MSG_CURRENCY" or event == "CHAT_MSG_COMBAT_FACTION_CHANGE" then
@@ -1493,7 +1543,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 			lastChatGainPts = pts
 			lastChatGainAt = now
 			lastChatGainEvent = event
-			didAutoFullScanThisOpen = false
+			autoFullScanAttempts = 0
 			NS:AddChatPoints(pts)
 			NS:SyncCharacterPvPStats()
 			NS:TrySyncFromCurrencyAPI()
@@ -1507,22 +1557,27 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 			end
 		end
 	elseif event == "CURRENCY_DISPLAY_UPDATE" then
-		didAutoFullScanThisOpen = false
+		autoFullScanAttempts = 0
 		NS:TrySyncFromCurrencyAPI()
 		NS:TrySyncFromReputationAPI()
 		if IsPvPFrameShown() then NS:ScheduleScan(0.2, false) end
 	elseif event == "PLAYER_PVP_KILLS_CHANGED" or event == "PLAYER_PVP_RANK_CHANGED" or event == "PVP_RATED_STATS_UPDATE" or event == "HONOR_XP_UPDATE" or event == "UPDATE_BATTLEFIELD_SCORE" or event == "HONOR_CURRENCY_UPDATE" then
 		if event == "PLAYER_PVP_RANK_CHANGED" or event == "UPDATE_BATTLEFIELD_SCORE" then
-			didAutoFullScanThisOpen = false
+			autoFullScanAttempts = 0
 		end
 		NS:SyncCharacterPvPStats()
 		NS:TrySyncFromCurrencyAPI()
 		NS:TrySyncFromReputationAPI()
 		if IsPvPFrameShown() then NS:ScheduleScan(0.2, true) end
+	elseif event == "ADDON_LOADED" then
+		if arg1 == "Blizzard_PVPUI" or arg1 == "Blizzard_HonorFrame" then
+			HookKnownPvPRoots()
+			NS:ScheduleScan(0.20, true)
+		end
 	elseif event == "QUEST_DETAIL" or event == "QUEST_PROGRESS" or event == "QUEST_COMPLETE" then
 		NS:InspectOpenQuestRewards()
 	elseif event == "QUEST_TURNED_IN" then
-		didAutoFullScanThisOpen = false
+		autoFullScanAttempts = 0
 		local qid = NS.IsPlain(arg1) and tonumber(arg1) or nil
 		local now = (GetTime and GetTime()) or 0
 		if qid and qid > 0 then
@@ -1569,6 +1624,15 @@ function NS:InitScanner()
 
 	if type(_G.TogglePVPFrame) == "function" then
 		hooksecurefunc("TogglePVPFrame", function() NS:ScheduleScan(0.15, true) end)
+	end
+	if type(_G.TogglePVPUI) == "function" then
+		hooksecurefunc("TogglePVPUI", function() NS:ScheduleScan(0.15, true) end)
+	end
+	if type(_G.ToggleHonorFrame) == "function" then
+		hooksecurefunc("ToggleHonorFrame", function() NS:ScheduleScan(0.15, true) end)
+	end
+	if type(_G.PVPFrame_ToggleFrame) == "function" then
+		hooksecurefunc("PVPFrame_ToggleFrame", function() NS:ScheduleScan(0.15, true) end)
 	end
 	if type(_G.ToggleCharacter) == "function" then
 		hooksecurefunc("ToggleCharacter", function() NS:ScheduleScan(0.20, true) end)

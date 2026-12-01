@@ -7,6 +7,7 @@ if not NS then return end
 local embedRoot = nil
 local embedHost = nil
 local embedRef = nil
+local wasEmbedShown = false
 local emb = {}
 
 local GOLD_BD = { 0.68, 0.54, 0.24 }
@@ -385,8 +386,22 @@ function NS:RefreshPvPEmbed()
 	local L = self.L
 	local host, ref = ResolveEmbedFrames()
 	if not host or db.embedPvP == false then
+		if wasEmbedShown then
+			wasEmbedShown = false
+			if self.ResetAutoScanFlag then self:ResetAutoScanFlag() end
+		end
 		if embedRoot then embedRoot:Hide() end
 		return
+	end
+
+	if not wasEmbedShown then
+		wasEmbedShown = true
+		if self.HookPvPFrame then
+			self:HookPvPFrame(host)
+			if ref and ref ~= host then self:HookPvPFrame(ref) end
+		end
+		if self.ResetAutoScanFlag then self:ResetAutoScanFlag() end
+		if self.ScheduleScan then self:ScheduleScan(0.15, true) end
 	end
 
 	EnsureEmbedWidgets(host, ref)
