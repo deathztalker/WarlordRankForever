@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "4.3.1"
+NS.VERSION = "4.3.2"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -685,7 +685,62 @@ function NS:GetRankByRequiredPoints(reqPts)
 	return nil, nil
 end
 
+function NS:GetMajorFactionRankInfo()
+	local fid = self.RANK_FACTION_ID or 2800
+	if not _G.C_MajorFactions then return nil end
+	local info = nil
+	if type(_G.C_MajorFactions.GetMajorFactionProgressionInfo) == "function" then
+		local ok, res = pcall(_G.C_MajorFactions.GetMajorFactionProgressionInfo, fid)
+		if ok and self.IsPlain(res) and type(res) == "table" then
+			info = res
+		end
+	end
+	if (not info or not self.IsPlain(info.renownLevel) or tonumber(info.renownLevel) == nil)
+		and type(_G.C_MajorFactions.GetMajorFactionData) == "function" then
+		local ok, res = pcall(_G.C_MajorFactions.GetMajorFactionData, fid)
+		if ok and self.IsPlain(res) and type(res) == "table" then
+			info = res
+		end
+	end
+	if not info then return nil end
+	local rawLevel = self.IsPlain(info.renownLevel) and info.renownLevel or nil
+	local level = tonumber(rawLevel)
+	if not level then return nil end
+	local earned = tonumber(self.IsPlain(info.renownReputationEarned) and info.renownReputationEarned or nil) or 0
+	local need = tonumber(self.IsPlain(info.renownLevelThreshold) and info.renownLevelThreshold or nil) or 0
+	return level, earned, need
+end
+
+function NS:GetLocalizedRankTitle(level)
+	level = tonumber(level) or 0
+	if level <= 0 then
+		return (type(_G.PVP_RANK_0_NAME) == "string" and _G.PVP_RANK_0_NAME ~= "" and _G.PVP_RANK_0_NAME) or nil
+	end
+	local base = _G.Enum and _G.Enum.PvPRanks and tonumber(_G.Enum.PvPRanks.Rank_1)
+	if base and type(_G.GetText) == "function" then
+		local okS, sex = pcall(UnitSex, "player")
+		local okF, faction = pcall(UnitFactionGroup, "player")
+		local isAlliance = (okF and self.IsPlain(faction) and faction == "Alliance")
+		local key = "PVP_RANK_" .. tostring(base + level - 1) .. "_" .. (isAlliance and 1 or 0)
+		local ok, text = pcall(_G.GetText, key, (okS and self.IsPlain(sex) and sex) or 2)
+		if ok and self.IsPlain(text) and type(text) == "string" and text ~= "" and text ~= key then
+			return text
+		end
+	end
+	if type(_G.GetPVPRankInfo) == "function" then
+		local okI, rName = pcall(_G.GetPVPRankInfo, level + 4, "player")
+		if okI and self.IsPlain(rName) and type(rName) == "string" and rName ~= "" then
+			return rName
+		end
+	end
+	return nil
+end
+
 function NS:GetOfficialRankNumber()
+	local mfLevel = self:GetMajorFactionRankInfo()
+	if mfLevel ~= nil then
+		return mfLevel
+	end
 	if type(_G.UnitPVPRank) ~= "function" then return nil end
 	local okR, rankID = pcall(_G.UnitPVPRank, "player")
 	if not okR or not self.IsPlain(rankID) or type(rankID) ~= "number" or rankID < 5 then

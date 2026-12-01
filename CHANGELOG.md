@@ -1,5 +1,11 @@
 # Changelog
 
+## v4.3.2
+- **Native WoW Forever `C_MajorFactions` PvP Rank API (`Core.lua`, `Scanner.lua`):**
+  - Integrated `C_MajorFactions.GetMajorFactionProgressionInfo(2800)` (with `GetMajorFactionData` fallback) and `Enum.PvPRanks` (`GetLocalizedRankTitle`) — the native engine API used by WoW Forever `16001` for seasonal PvP Ranks — reading live `renownLevel`, `renownReputationEarned`, and `renownLevelThreshold` directly without even needing to open the PvP frame.
+  - Added `NS:TrySyncFromMajorFactionAPI()`, registered `UPDATE_FACTION`, `MAJOR_FACTION_RENOWN_LEVEL_CHANGED`, `MAJOR_FACTION_UNLOCKED`, and `PLAYER_ENTERING_WORLD`, and guarded `TrySyncFromCurrencyAPI()` + `SyncCharacterPvPStats()` so legacy APIs or `-750` currency offsets can never override Major Faction `2800`.
+  - Updated `/wr dump` to print live `MajorFaction 2800` level, earned points, threshold, and localized title.
+
 ## v4.3.1
 - **Fixed Faction `2800` `-750` Offset & Official Rank Floor Self-Healing (`Core.lua`, `Scanner.lua`):**
   - Fixed a bug in `TrySyncFromReputationAPI()` where raw Faction `2800` (*Puntos de rango JcJ*) `standing` starts at Rank 1 (`0` instead of `750`, i.e., `totalPoints - 750`), which could temporarily pull a Rank 3+ character back down to Rank 2 (`330/1050` / `1980/8400` instead of `30/1200` / `2730/8400`). Reputation sync now uses threshold bounds (`standing - reactionThreshold` / `nextThreshold - reactionThreshold`) + `GetRankByRequiredPoints()` so derived points are always exact.

@@ -316,85 +316,170 @@ local function HookKnownPvPRoots()
 	end
 end
 
+function NS:TrySyncFromMajorFactionAPI()
+	if not self.GetMajorFactionRankInfo then return false, false end
+	local level, earned, need = self:GetMajorFactionRankInfo()
+	if level == nil then return false, false end
+
+	local db = self:EnsureDB()
+	local oldRank = db.rankNumber or 0
+	local changed = false
+
+	if db.rankNumber ~= level then
+		db.rankNumber = level
+		changed = true
+	end
+
+	local title = self.GetLocalizedRankTitle and self:GetLocalizedRankTitle(level) or nil
+	if title and title ~= "" and db.rankName ~= title then
+		db.rankName = title
+		changed = true
+	end
+
+	local derivedTotal
+	if level >= 14 then
+		if (db.rankCurrent or 0) ~= 0 or (db.rankMax or 0) ~= 0 or db.rankMaxRank ~= 14 or not db.rankMaxVerified then
+			db.rankCurrent = 0
+			db.rankMax = 0
+			db.rankMaxRank = 14
+			db.rankMaxVerified = true
+			changed = true
+		end
+		derivedTotal = math.max(self.GetRankCumStart and self:GetRankCumStart(14) or (self.R14_TARGET or 24750), db.totalPoints or 0)
+	else
+		local expMax = (need and need > 0) and need or (self.GetExpectedRankMax and self:GetExpectedRankMax(level) or 750)
+		local cur = math.max(0, tonumber(earned) or 0)
+		local verified = (need and need > 0) and true or false
+		if need and need > 0 then
+			db.rankMaxByRank = db.rankMaxByRank or {}
+			if db.rankMaxByRank[level] ~= need then
+				db.rankMaxByRank[level] = need
+			end
+		end
+		if db.rankCurrent ~= cur or db.rankMax ~= expMax or db.rankMaxRank ~= level or db.rankMaxVerified ~= verified then
+			db.rankCurrent = cur
+			db.rankMax = expMax
+			db.rankMaxRank = level
+			db.rankMaxVerified = verified
+			changed = true
+		end
+		local cumBase = self.GetRankCumStart and self:GetRankCumStart(level) or 0
+		derivedTotal = cumBase + cur
+	end
+
+	if derivedTotal and derivedTotal > 0 and db.totalPoints ~= derivedTotal then
+		db.totalPoints = derivedTotal
+		changed = true
+	end
+
+	if level > (db.highestRankNumber or 0) or (level == (db.highestRankNumber or 0) and type(db.rankName) == "string" and db.rankName ~= "" and db.highestRankName ~= db.rankName) then
+		db.highestRankNumber = level
+		if type(db.rankName) == "string" and db.rankName ~= "" then
+			db.highestRankName = db.rankName
+		end
+		changed = true
+	end
+
+	local nowSec = (time and time()) or 0
+	db.lastRankScanAt = nowSec
+	db.lastScanAt = nowSec
+
+	if level ~= oldRank then
+		autoFullScanAttempts = 0
+	end
+
+	if changed then
+		self:Debug(string.format("Sync MajorFaction %d: R%d %s (%d/%d) | Total %d",
+			self.RANK_FACTION_ID or 2800, db.rankNumber or 0, tostring(db.rankName or ""),
+			db.rankCurrent or 0, db.rankMax or 0, db.totalPoints or 0))
+		if self.RefreshUI then self:RefreshUI() end
+	end
+
+	return changed, true
+end
+
 function NS:SyncCharacterPvPStats()
 	local db = self:EnsureDB()
-	local changed = false
+	local mfChanged, mfActive = self:TrySyncFromMajorFactionAPI()
+	local changed = mfChanged and true or false
 	local oldRank = db.rankNumber or 0
 	local rankChanged = false
 
-	if type(UnitPVPRank) == "function" then
-		local okR, rankID = pcall(UnitPVPRank, "player")
-		if okR and self.IsPlain(rankID) and type(rankID) == "number" and rankID >= 5 then
-			local num = rankID - 4
-			if num ~= oldRank then
-				db.rankNumber = num
+	if not mfActive then
+		if type(UnitPVPRank) == "function" then
+			local okR, rankID = pcall(UnitPVPRank, "player")
+			if okR and self.IsPlain(rankID) and type(rankID) == "number" and rankID >= 5 then
+				local num = rankID - 4
+				if num ~= oldRank then
+					db.rankNumber = num
+					changed = true
+					rankChanged = true
+				end
+				if type(GetPVPRankInfo) == "function" then
+					local okI, rName, rNum = pcall(GetPVPRankInfo, rankID, "player")
+					if okI and self.IsPlain(rName) and type(rName) == "string" and rName ~= "" and rName ~= db.rankName then
+						db.rankName = rName
+						changed = true
+					end
+					if okI and self.IsPlain(rNum) and type(rNum) == "number" and rNum > 0 and rNum ~= db.rankNumber then
+						db.rankNumber = rNum
+						changed = true
+						if rNum ~= oldRank then rankChanged = true end
+					end
+				end
+			end
+		end
+
+		if (db.rankNumber or 0) > 0 and (rankChanged or (db.rankMaxRank or 0) ~= db.rankNumber) then
+			local expMax, verified
+			if self.GetExpectedRankMax then
+				expMax, verified = self:GetExpectedRankMax(db.rankNumber)
+			else
+				expMax, verified = 750, false
+			end
+			if expMax and expMax > 0 and (db.rankMax ~= expMax or db.rankMaxRank ~= db.rankNumber) then
+				db.rankMax = expMax
+				db.rankMaxRank = db.rankNumber
+				db.rankMaxVerified = verified and true or false
 				changed = true
-				rankChanged = true
+			elseif db.rankMaxRank ~= db.rankNumber then
+				db.rankMaxRank = db.rankNumber
+				db.rankMaxVerified = verified and true or false
 			end
-			if type(GetPVPRankInfo) == "function" then
-				local okI, rName, rNum = pcall(GetPVPRankInfo, rankID, "player")
-				if okI and self.IsPlain(rName) and type(rName) == "string" and rName ~= "" and rName ~= db.rankName then
-					db.rankName = rName
-					changed = true
-				end
-				if okI and self.IsPlain(rNum) and type(rNum) == "number" and rNum > 0 and rNum ~= db.rankNumber then
-					db.rankNumber = rNum
-					changed = true
-					if rNum ~= oldRank then rankChanged = true end
-				end
+			if rankChanged then
+				autoFullScanAttempts = 0
+				if self.ScheduleScan then self:ScheduleScan(0.2, true) end
 			end
 		end
-	end
 
-	if (db.rankNumber or 0) > 0 and (rankChanged or (db.rankMaxRank or 0) ~= db.rankNumber) then
-		local expMax, verified
-		if self.GetExpectedRankMax then
-			expMax, verified = self:GetExpectedRankMax(db.rankNumber)
-		else
-			expMax, verified = 750, false
-		end
-		if expMax and expMax > 0 and (db.rankMax ~= expMax or db.rankMaxRank ~= db.rankNumber) then
-			db.rankMax = expMax
-			db.rankMaxRank = db.rankNumber
-			db.rankMaxVerified = verified and true or false
-			changed = true
-		elseif db.rankMaxRank ~= db.rankNumber then
-			db.rankMaxRank = db.rankNumber
-			db.rankMaxVerified = verified and true or false
-		end
-		if rankChanged then
-			autoFullScanAttempts = 0
-			if self.ScheduleScan then self:ScheduleScan(0.2, true) end
-		end
-	end
-
-	if type(GetPVPRankProgress) == "function" then
-		local okP, pct = pcall(GetPVPRankProgress)
-		if okP and self.IsPlain(pct) and type(pct) == "number" and pct >= 0 and pct <= 1 then
-			local pctDiff = math.abs((db.rankProgressPct or 0) - pct) > 0.0005
-			if pctDiff then
-				db.rankProgressPct = pct
-			end
-			if (db.rankMax or 0) > 0 and (rankChanged or (db.rankCurrent or 0) == 0 or (db.rankCurrent or 0) >= db.rankMax or (not db.rankMaxVerified and pctDiff)) then
-				local estCur = math.floor(pct * db.rankMax + 0.5)
-				if estCur ~= (db.rankCurrent or 0) then
-					db.rankCurrent = estCur
-					changed = true
+		if type(GetPVPRankProgress) == "function" then
+			local okP, pct = pcall(GetPVPRankProgress)
+			if okP and self.IsPlain(pct) and type(pct) == "number" and pct >= 0 and pct <= 1 then
+				local pctDiff = math.abs((db.rankProgressPct or 0) - pct) > 0.0005
+				if pctDiff then
+					db.rankProgressPct = pct
+				end
+				if (db.rankMax or 0) > 0 and (rankChanged or (db.rankCurrent or 0) == 0 or (db.rankCurrent or 0) >= db.rankMax or (not db.rankMaxVerified and pctDiff)) then
+					local estCur = math.floor(pct * db.rankMax + 0.5)
+					if estCur ~= (db.rankCurrent or 0) then
+						db.rankCurrent = estCur
+						changed = true
+					end
 				end
 			end
 		end
-	end
 
-	if (db.rankNumber or 0) > 0 and self.GetRankCumStart then
-		local floorPts = self:GetRankCumStart(db.rankNumber)
-		if (db.totalPoints or 0) < floorPts then
-			if (db.rankMax or 0) > 0 and (db.rankCurrent or 0) >= db.rankMax then
-				db.rankCurrent = math.floor((db.rankProgressPct or 0) * db.rankMax + 0.5)
-			end
-			local healedTot = floorPts + math.max(0, tonumber(db.rankCurrent) or 0)
-			if db.totalPoints ~= healedTot then
-				db.totalPoints = healedTot
-				changed = true
+		if (db.rankNumber or 0) > 0 and self.GetRankCumStart then
+			local floorPts = self:GetRankCumStart(db.rankNumber)
+			if (db.totalPoints or 0) < floorPts then
+				if (db.rankMax or 0) > 0 and (db.rankCurrent or 0) >= db.rankMax then
+					db.rankCurrent = math.floor((db.rankProgressPct or 0) * db.rankMax + 0.5)
+				end
+				local healedTot = floorPts + math.max(0, tonumber(db.rankCurrent) or 0)
+				if db.totalPoints ~= healedTot then
+					db.totalPoints = healedTot
+					changed = true
+				end
 			end
 		end
 	end
@@ -511,10 +596,14 @@ function NS:TrySyncFromCurrencyAPI()
 
 		local bestTot = (earned and earned > 0 and (not qty or earned >= qty)) and earned or qty
 		if bestTot and bestTot > 0 and db.totalPoints ~= bestTot then
-			db.totalPoints = bestTot
-			updated = true
-			if self.SyncRankFromTotalPoints then
-				self:SyncRankFromTotalPoints(false)
+			local offRank = self.GetOfficialRankNumber and self:GetOfficialRankNumber() or nil
+			local floorPts = (offRank and offRank > 0 and self.GetRankCumStart) and self:GetRankCumStart(offRank) or 0
+			if bestTot >= floorPts then
+				db.totalPoints = bestTot
+				updated = true
+				if self.SyncRankFromTotalPoints then
+					self:SyncRankFromTotalPoints(false)
+				end
 			end
 		end
 		if maxQty and maxQty >= 1000 and db.weeklyCap ~= maxQty then
@@ -1392,7 +1481,11 @@ end
 function NS:ScanPvPUI(forceFull)
 	local db = self:EnsureDB()
 	local apiChanged = self:TrySyncFromCurrencyAPI()
-	if self:TrySyncFromReputationAPI() then
+	local mfChanged, mfActive = self:TrySyncFromMajorFactionAPI()
+	if mfChanged then
+		apiChanged = true
+	end
+	if not mfActive and self:TrySyncFromReputationAPI() then
 		apiChanged = true
 	end
 
@@ -1400,7 +1493,8 @@ function NS:ScanPvPUI(forceFull)
 	CollectKnownPvPRoots()
 	local gotTotal, gotRankPts, changed = ExtractFromStrings(db)
 
-	if gotTotal and gotRankPts and not forceFull then
+	if gotTotal and (gotRankPts or mfActive) and not forceFull then
+		if mfActive then self:TrySyncFromMajorFactionAPI() end
 		ResetScanBuffers()
 		if (changed or apiChanged) and self.RefreshUI then self:RefreshUI() end
 		return true
@@ -1408,7 +1502,7 @@ function NS:ScanPvPUI(forceFull)
 
 	-- Solo usar EnumerateFrames cuando falta alguno de los datos clave o al solicitar escaneo completo
 	local allowAutoFull = IsPvPFrameShown() and autoFullScanAttempts < 2
-	if forceFull or ((not gotTotal or not gotRankPts) and allowAutoFull) or (not gotRankPts and not db.rankMaxVerified and IsPvPFrameShown() and autoFullScanAttempts < 3) then
+	if forceFull or ((not gotTotal or (not gotRankPts and not mfActive)) and allowAutoFull) or (not gotRankPts and not mfActive and not db.rankMaxVerified and IsPvPFrameShown() and autoFullScanAttempts < 3) then
 		autoFullScanAttempts = autoFullScanAttempts + 1
 		ResetScanBuffers()
 		EnumerateAllVisibleFrames()
@@ -1416,9 +1510,13 @@ function NS:ScanPvPUI(forceFull)
 		gotTotal = gotTotal or fullTotal
 		gotRankPts = gotRankPts or fullRank
 		changed = changed or fullChanged
-		if fullTotal and fullRank then
+		if fullTotal and (fullRank or mfActive) then
 			autoFullScanAttempts = 2
 		end
+	end
+
+	if mfActive and self:TrySyncFromMajorFactionAPI() then
+		apiChanged = true
 	end
 
 	if db.debug and scanCount > 0 then
@@ -1432,7 +1530,7 @@ function NS:ScanPvPUI(forceFull)
 	end
 
 	ResetScanBuffers()
-	local hasPoints = (gotTotal or gotRankPts)
+	local hasPoints = (gotTotal or gotRankPts or mfActive)
 	if (changed or apiChanged or hasPoints) and self.RefreshUI then
 		self:RefreshUI()
 	end
@@ -1444,6 +1542,12 @@ function NS:DumpPvPUI()
 	self.Print(string.format("Dump PvP: R%d (%d/%d | maxRank=%d | ver=%s) | Total %d/%d",
 		db.rankNumber or 0, db.rankCurrent or 0, db.rankMax or 0, db.rankMaxRank or 0,
 		tostring(db.rankMaxVerified), db.totalPoints or 0, db.weeklyCap or 0))
+	if self.GetMajorFactionRankInfo then
+		local mfLvl, mfEarned, mfNeed = self:GetMajorFactionRankInfo()
+		local mfTitle = mfLvl and self.GetLocalizedRankTitle and self:GetLocalizedRankTitle(mfLvl) or "?"
+		self.Print(string.format("  MajorFaction %d: level=%s earned=%s need=%s title=%s",
+			self.RANK_FACTION_ID or 2800, tostring(mfLvl), tostring(mfEarned), tostring(mfNeed), tostring(mfTitle)))
+	end
 	if db.rankCurrencyID then
 		self.Print(string.format("  CurrencyID cache: %d | Total %d/%d", db.rankCurrencyID, db.totalPoints or 0, db.weeklyCap or 0))
 	end
@@ -1530,6 +1634,10 @@ SafeRegisterEvent(eventFrame, "QUEST_DETAIL")
 SafeRegisterEvent(eventFrame, "QUEST_PROGRESS")
 SafeRegisterEvent(eventFrame, "QUEST_COMPLETE")
 SafeRegisterEvent(eventFrame, "ADDON_LOADED")
+SafeRegisterEvent(eventFrame, "UPDATE_FACTION")
+SafeRegisterEvent(eventFrame, "MAJOR_FACTION_RENOWN_LEVEL_CHANGED")
+SafeRegisterEvent(eventFrame, "MAJOR_FACTION_UNLOCKED")
+SafeRegisterEvent(eventFrame, "PLAYER_ENTERING_WORLD")
 
 eventFrame:SetScript("OnEvent", function(_, event, arg1)
 	if event == "CHAT_MSG_SYSTEM" or event == "CHAT_MSG_COMBAT_HONOR_GAIN" or event == "CHAT_MSG_CURRENCY" or event == "CHAT_MSG_COMBAT_FACTION_CHANGE" then
@@ -1569,6 +1677,13 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 		NS:TrySyncFromCurrencyAPI()
 		NS:TrySyncFromReputationAPI()
 		if IsPvPFrameShown() then NS:ScheduleScan(0.2, true) end
+	elseif event == "UPDATE_FACTION" or event == "MAJOR_FACTION_RENOWN_LEVEL_CHANGED" or event == "MAJOR_FACTION_UNLOCKED" then
+		NS:TrySyncFromMajorFactionAPI()
+	elseif event == "PLAYER_ENTERING_WORLD" then
+		NS:TrySyncFromMajorFactionAPI()
+		NS:SyncCharacterPvPStats()
+		NS:TrySyncFromCurrencyAPI()
+		NS:ScanWeeklyPvPQuests()
 	elseif event == "ADDON_LOADED" then
 		if arg1 == "Blizzard_PVPUI" or arg1 == "Blizzard_HonorFrame" then
 			HookKnownPvPRoots()
@@ -1616,6 +1731,7 @@ function NS:InitScanner()
 	if self.scannerInitialized then return end
 	self.scannerInitialized = true
 
+	self:TrySyncFromMajorFactionAPI()
 	self:SyncCharacterPvPStats()
 	self:TrySyncFromCurrencyAPI()
 	self:TrySyncFromReputationAPI()
