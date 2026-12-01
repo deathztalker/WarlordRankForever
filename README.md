@@ -1,15 +1,15 @@
 <p align="center">
-  <img src="Media/Icon.png" width="128" height="128" alt="WarlordRank Icon" />
+  <img src="Media/Icon.png" width="128" height="128" alt="WarlordRank Forever Icon" />
 </p>
 
-# WarlordRank
+# WarlordRank Forever
 
-![Version](https://img.shields.io/badge/version-4.2.0-cc2222)
+![Version](https://img.shields.io/badge/version-4.2.1-cc2222)
 ![Interface](https://img.shields.io/badge/WoW_Forever-16001%20%7C%2030300-f2b705)
 ![Languages](https://img.shields.io/badge/languages-7-2ea44f)
 ![License](https://img.shields.io/badge/license-MIT-blue)
 
-**WarlordRank** is a lightweight, zero-dependency PvP Rank 14 tracker designed for **World of Warcraft Forever** (and classic honor-cap progression servers). It embeds cleanly inside Blizzard's Player vs. Player window, provides a modern 3-tab dashboard, tracks career Honorable Kills (HKs), samples real queue & BG durations, detects weekly `+500p` PvP quests, and speaks **7 languages** natively.
+**WarlordRank Forever** is a lightweight, zero-dependency PvP Rank 14 tracker designed for **World of Warcraft Forever** (and classic honor-cap progression servers). It embeds cleanly inside Blizzard's Player vs. Player window, provides a modern 3-tab dashboard, tracks career Honorable Kills (HKs), samples real queue & BG durations, detects weekly `+500p` PvP quests, integrates with the Addon Compartment, and speaks **7 languages** natively.
 
 > *[Leer en Español más abajo / Spanish documentation below](#español)*
 
@@ -61,7 +61,7 @@
 <a name="español"></a>
 ## Español
 
-**WarlordRank** es un addon ligero (sin librerías externas) para rastrear tu subida a **Rango 14 PvP en World of Warcraft Forever**. Se integra directamente dentro de la ventana oficial de **Jugador contra Jugador**, incluye un panel moderno en 3 pestañas, muestra tus **Muertes con Honor (HK) Totales** y de carrera, mide tiempos reales de cola/BG, detecta misiones semanales PvP (`+500p`) y funciona en **7 idiomas**.
+**WarlordRank Forever** es un addon ligero (sin librerías externas) para rastrear tu subida a **Rango 14 PvP en World of Warcraft Forever**. Se integra directamente dentro de la ventana oficial de **Jugador contra Jugador**, incluye un panel moderno en 3 pestañas, muestra tus **Muertes con Honor (HK) Totales** y de carrera, mide tiempos reales de cola/BG, detecta misiones semanales PvP (`+500p`) y funciona en **7 idiomas**.
 
 ### Características principales
 - **Integrado en Jugador contra Jugador:**

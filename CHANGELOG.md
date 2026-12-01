@@ -1,5 +1,11 @@
 # Changelog
 
+## v4.2.1
+- **Official Rebrand: WarlordRank Forever:**
+  - Updated addon title, panel headers, chat prefix, tooltips, and localized strings to **WarlordRank Forever** (while keeping the `WarlordRank/` folder, `WarlordRankDB` SavedVariables, and `/wr` commands 100% compatible).
+  - Generated a custom **Forever Infinity (`∞`) Warlord Rank 14** emblem icon (`Media/Icon.png` `400x400` + `Media/Icon.tga` `128x128`) matching the WoW Forever addon family aesthetic.
+  - Added native Blizzard **Addon Compartment** integration (`WarlordRank_OnAddonCompartmentClick`, `Enter`, `Leave`) for quick access from the minimap addon drawer.
+
 ## v4.2.0
 - **Rank-Up Point Requirement Overhaul (`Core.lua`, `Scanner.lua`, `BattlegroundTracker.lua`):**
   - Excluded `NS.embedFrame` (`WarlordRankPvPEmbed`) and `NS.minimapBtn` via `IsOwnAddonFrame()` so the PvP UI scanner can never read its own stale embedded bars back.

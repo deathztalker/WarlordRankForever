@@ -1,5 +1,5 @@
 ## Interface: 16001, 30300
-## Title: |cffcc2222Warlord|r|cffffcc33Rank|r
+## Title: |cffcc2222Warlord|r|cffffcc33Rank|r |cff55ccffForever|r
 ## Notes: PvP Rank 14 tracker for WoW Forever: 3-tab UI, embedded PvP stats, career HKs, minimap icon and 7-language support.
 ## Notes-esES: Rastreador PvP de Rango 14 para WoW Forever: UI en 3 pestañas, integrado en JcJ, HK totales, minimapa y multidioma.
 ## Notes-esMX: Rastreador PvP de Rango 14 para WoW Forever: UI en 3 pestañas, integrado en JcJ, HK totales, minimapa y multidioma.
@@ -9,7 +9,7 @@
 ## Notes-ruRU: Трекер PvP 14 ранга для WoW Forever: 3 вкладки, интеграция в PvP, общие ПП и мультиязычность.
 ## Notes-zhCN: WoW Forever R14 军阶追踪器：3标签面板、嵌入PvP界面、生涯击杀统计与多语言支持。
 ## Author: Deathztalker (John Matias Ortiz Peñailillo)
-## Version: 4.2.0
+## Version: 4.2.1
 ## IconTexture: Interface\AddOns\WarlordRank\Media\Icon
 ## Category-enUS: PvP
 ## Category-esES: JcJ
@@ -24,6 +24,9 @@
 ## X-Website: https://github.com/deathztalker/WarlordRank
 ## X-License: MIT
 ## SavedVariablesPerCharacter: WarlordRankDB
+## AddonCompartmentFunc: WarlordRank_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: WarlordRank_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: WarlordRank_OnAddonCompartmentLeave
 
 Core.lua
 Locale.lua

@@ -6,7 +6,8 @@ local NS = _G[ADDON_NAME] or {}
 _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
-NS.VERSION = "4.2.0"
+NS.DISPLAY_NAME = "WarlordRank Forever"
+NS.VERSION = "4.2.1"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -148,7 +149,7 @@ function NS.Print(msg)
 	if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
 		local t = NS:GetTheme()
 		local hex = NS.RGBToHex(t.classColor[1], t.classColor[2], t.classColor[3])
-		DEFAULT_CHAT_FRAME:AddMessage("|cff" .. hex .. "[Warlord|r|cffffcc33Rank]|r " .. tostring(msg))
+		DEFAULT_CHAT_FRAME:AddMessage("|cff" .. hex .. "[Warlord|r|cffffcc33Rank|r |cff55ccffForever|r|cff" .. hex .. "]|r " .. tostring(msg))
 	end
 end
 

@@ -115,7 +115,7 @@ local function EnsureEmbedWidgets(host, ref)
 
 		local lTitle = UI.MakeText(left, "GameFontHighlightSmall", "LEFT")
 		lTitle:SetPoint("LEFT", lDot, "RIGHT", 5, 0)
-		lTitle:SetText("|cff" .. theme.classHex .. "Warlord|r|cffffcc33Rank|r")
+		lTitle:SetText("|cff" .. theme.classHex .. "Warlord|r|cffffcc33Rank|r |cff55ccffForever|r")
 
 		local lCompactBtn = UI.MakeFlatButton(left, 62, 15, L.PANEL_OPEN, theme, true)
 		lCompactBtn:SetPoint("TOPRIGHT", -7, -2)

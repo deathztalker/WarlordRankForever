@@ -1713,7 +1713,7 @@ local function ShowTooltip(selfFrame)
 
 	GameTooltip:SetOwner(selfFrame, "ANCHOR_RIGHT")
 	GameTooltip:ClearLines()
-	GameTooltip:AddLine("|cff" .. theme.classHex .. "Warlord|r|cffffcc33Rank|r v" .. NS.VERSION .. " · " .. theme.className)
+	GameTooltip:AddLine("|cff" .. theme.classHex .. "Warlord|r|cffffcc33Rank|r |cff55ccffForever|r v" .. NS.VERSION .. " · " .. theme.className)
 
 	local rankTitle = (db.rankNumber or 0) > 0 and string.format(L.RANK_FMT, db.rankNumber, db.rankName or "") or L.RANK_UNKNOWN
 	GameTooltip:AddDoubleLine(L.TT_CUR, rankTitle, 0.8, 0.8, 0.8, 1, 0.82, 0.25)
@@ -1813,7 +1813,7 @@ local function ShowMinimapTooltip(btn)
 
 	GameTooltip:SetOwner(btn, "ANCHOR_LEFT")
 	GameTooltip:ClearLines()
-	GameTooltip:AddLine("|cff" .. theme.classHex .. "Warlord|r|cffffcc33Rank|r v" .. NS.VERSION .. " · " .. theme.className)
+	GameTooltip:AddLine("|cff" .. theme.classHex .. "Warlord|r|cffffcc33Rank|r |cff55ccffForever|r v" .. NS.VERSION .. " · " .. theme.className)
 	local rankTitle = (db.rankNumber or 0) > 0 and string.format(L.RANK_FMT, db.rankNumber, db.rankName or "") or L.RANK_UNKNOWN
 	GameTooltip:AddDoubleLine(L.TT_CUR, rankTitle, 0.8, 0.8, 0.8, 1, 0.84, 0.28)
 	GameTooltip:AddDoubleLine(L.NEXT_RANK .. ":", string.format("%d / %d", st.rankCur, st.rankMax), 0.8, 0.8, 0.8, 1, 1, 1)
@@ -2090,13 +2090,14 @@ function NS:InitUI()
 		NS.Print(db.docked and L.DOCK_ON or L.DOCK_OFF)
 	end)
 	dockBtn:SetScript("OnEnter", function(btn)
+		if not GameTooltip then return end
 		local Lc = NS.L
 		GameTooltip:SetOwner(btn, "ANCHOR_TOP")
 		GameTooltip:SetText(Lc.TT_CUR_MODE .. " " .. (db.docked and Lc.DOCKED_TAG or Lc.FLOAT_TAG))
 		GameTooltip:AddLine(Lc.TT_DOCK_CLICK, 0.85, 0.85, 0.85, true)
 		GameTooltip:Show()
 	end)
-	dockBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	dockBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
 	local scanBtn = MakeFlatButton(f, 18, 18, "S", theme, true)
 	scanBtn:SetPoint("RIGHT", dockBtn, "LEFT", -3, 0)
@@ -2109,11 +2110,12 @@ function NS:InitUI()
 		end
 	end)
 	scanBtn:SetScript("OnEnter", function(btn)
+		if not GameTooltip then return end
 		GameTooltip:SetOwner(btn, "ANCHOR_TOP")
 		GameTooltip:SetText(NS.L.TT_SYNC_TIP)
 		GameTooltip:Show()
 	end)
-	scanBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	scanBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
 	local autoBadge = MakeText(f, "GameFontHighlightSmall", "RIGHT")
 	autoBadge:SetPoint("RIGHT", scanBtn, "LEFT", -5, 8)
@@ -2123,7 +2125,7 @@ function NS:InitUI()
 	local title = MakeText(f, "GameFontNormal", "LEFT")
 	title:SetPoint("TOPLEFT", crestFrame, "TOPRIGHT", 8, 0)
 	title:SetPoint("RIGHT", autoBadge, "LEFT", -2, 0)
-	title:SetText("|cff" .. theme.classHex .. "Warlord|r|cffffcc33Rank|r")
+	title:SetText("|cff" .. theme.classHex .. "Warlord|r|cffffcc33Rank|r |cff55ccffForever|r")
 
 	local hkBadge = MakeText(f, "GameFontHighlightSmall", "RIGHT")
 	hkBadge:SetPoint("RIGHT", scanBtn, "LEFT", -5, -9)
@@ -2237,4 +2239,35 @@ function NS:InitUI()
 			NS:UpdateDockLayout()
 		end
 	end)
+end
+
+-- Integracion con Addon Compartment de Blizzard (WoW Forever 16001)
+function _G.WarlordRank_OnAddonCompartmentClick(_, buttonName)
+	local db = NS:EnsureDB()
+	if buttonName == "RightButton" then
+		if NS.SyncCharacterPvPStats then NS:SyncCharacterPvPStats() end
+		if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
+		if NS.ScanPvPUI then
+			local ok = NS:ScanPvPUI(true)
+			if not ok then NS.Print(NS.L.SCAN_NONE) end
+		end
+	elseif IsShiftKeyDown and IsShiftKeyDown() then
+		db.docked = not db.docked
+		db.shown = true
+		if NS.UpdateDockLayout then NS:UpdateDockLayout() end
+		if NS.RefreshUI then NS:RefreshUI() end
+		NS.Print(db.docked and NS.L.DOCK_ON or NS.L.DOCK_OFF)
+	elseif NS.ToggleUI then
+		NS:ToggleUI()
+	end
+end
+
+function _G.WarlordRank_OnAddonCompartmentEnter(_, menuButtonFrame)
+	if menuButtonFrame then
+		ShowMinimapTooltip(menuButtonFrame)
+	end
+end
+
+function _G.WarlordRank_OnAddonCompartmentLeave()
+	if GameTooltip then GameTooltip:Hide() end
 end
