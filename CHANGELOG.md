@@ -1,5 +1,15 @@
 # Changelog
 
+## v4.2.0
+- **Rank-Up Point Requirement Overhaul (`Core.lua`, `Scanner.lua`, `BattlegroundTracker.lua`):**
+  - Excluded `NS.embedFrame` (`WarlordRankPvPEmbed`) and `NS.minimapBtn` via `IsOwnAddonFrame()` so the PvP UI scanner can never read its own stale embedded bars back.
+  - Fixed `ScanPvPUI` early-exit bug: now continues scanning until **both** `totalPoints/weeklyCap` AND `rankCurrent/rankMax` are extracted (and allows full enumeration if `rankMax` is not yet verified for the current rank).
+  - Replaced naive `rankCurrent % rankMax` wrapping with `AdvanceRankPoints()`, automatically propagating rank-ups, learning/caching per-rank point requirements (`rankMaxByRank`), and updating `rankMax` across `R0–R14` even before opening the Honor panel.
+  - Synced `C_CurrencyInfo` total deltas into `AdvanceRankPoints()` and reset auto-scan guards immediately after rank changes, chat point rewards, quest turn-ins, and BG completions.
+  - Enhanced `/wr dump` output with live rank cap verification diagnostics.
+- **Custom WarlordRank Brand Icon (`Media/Icon.tga`, `Media/Icon.png`):**
+  - Generated native WoW `128x128` 32-bit TGA texture (`## IconTexture: Interface\AddOns\WarlordRank\Media\Icon`, fallback crest & minimap icon) and `400x400` PNG emblem for CurseForge & GitHub.
+
 ## v4.1.0
 - **Native Next Rank Bar in PvP Embed:** Added `Next Rank` progress bar directly above `Weekly Cap` and `Rank 14 Goal` inside Blizzard's Honor/PvP panel (`EmbedPvP.lua`).
 - **Visible Total (Lifetime) HKs & PvP Career Stats:**

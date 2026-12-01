@@ -187,6 +187,18 @@ local function IsDescendantOf(frame, ancestor)
 	return false
 end
 
+local function IsOwnAddonFrame(frame)
+	if not frame then return false end
+	if NS.frame and IsDescendantOf(frame, NS.frame) then return true end
+	if NS.embedFrame and IsDescendantOf(frame, NS.embedFrame) then return true end
+	if NS.minimapBtn and IsDescendantOf(frame, NS.minimapBtn) then return true end
+	return false
+end
+
+function NS:ResetAutoScanFlag()
+	didAutoFullScanThisOpen = false
+end
+
 function NS:GetCachedPvPFrame()
 	if cachedFrameObj and not (cachedFrameObj.IsForbidden and cachedFrameObj:IsForbidden()) then
 		return cachedFrameObj
@@ -252,14 +264,17 @@ end
 function NS:SyncCharacterPvPStats()
 	local db = self:EnsureDB()
 	local changed = false
+	local oldRank = db.rankNumber or 0
+	local rankChanged = false
 
 	if type(UnitPVPRank) == "function" then
 		local okR, rankID = pcall(UnitPVPRank, "player")
 		if okR and self.IsPlain(rankID) and type(rankID) == "number" and rankID >= 5 then
 			local num = rankID - 4
-			if num ~= (db.rankNumber or 0) then
+			if num ~= oldRank then
 				db.rankNumber = num
 				changed = true
+				rankChanged = true
 			end
 			if type(GetPVPRankInfo) == "function" then
 				local okI, rName, rNum = pcall(GetPVPRankInfo, rankID, "player")
@@ -270,18 +285,45 @@ function NS:SyncCharacterPvPStats()
 				if okI and self.IsPlain(rNum) and type(rNum) == "number" and rNum > 0 and rNum ~= db.rankNumber then
 					db.rankNumber = rNum
 					changed = true
+					if rNum ~= oldRank then rankChanged = true end
 				end
 			end
+		end
+	end
+
+	if (db.rankNumber or 0) > 0 and (rankChanged or (db.rankMaxRank or 0) ~= db.rankNumber) then
+		local expMax, verified
+		if self.GetExpectedRankMax then
+			expMax, verified = self:GetExpectedRankMax(db.rankNumber)
+		else
+			expMax, verified = (db.rankNumber >= 14 and 0 or (750 + db.rankNumber * 150)), false
+		end
+		if expMax and expMax > 0 and (db.rankMax ~= expMax or db.rankMaxRank ~= db.rankNumber) then
+			db.rankMax = expMax
+			db.rankMaxRank = db.rankNumber
+			db.rankMaxVerified = verified and true or false
+			changed = true
+		elseif db.rankMaxRank ~= db.rankNumber then
+			db.rankMaxRank = db.rankNumber
+			db.rankMaxVerified = verified and true or false
+		end
+		if rankChanged then
+			didAutoFullScanThisOpen = false
+			if self.ScheduleScan then self:ScheduleScan(0.2, true) end
 		end
 	end
 
 	if type(GetPVPRankProgress) == "function" then
 		local okP, pct = pcall(GetPVPRankProgress)
 		if okP and self.IsPlain(pct) and type(pct) == "number" and pct >= 0 and pct <= 1 then
-			if math.abs((db.rankProgressPct or 0) - pct) > 0.0005 then
+			local pctDiff = math.abs((db.rankProgressPct or 0) - pct) > 0.0005
+			if pctDiff then
 				db.rankProgressPct = pct
-				if (db.rankCurrent or 0) == 0 and (db.rankMax or 0) > 0 and pct > 0 then
-					db.rankCurrent = math.floor(pct * db.rankMax + 0.5)
+			end
+			if (db.rankMax or 0) > 0 and (rankChanged or (db.rankCurrent or 0) == 0 or (not db.rankMaxVerified and pctDiff)) then
+				local estCur = math.floor(pct * db.rankMax + 0.5)
+				if estCur ~= (db.rankCurrent or 0) then
+					db.rankCurrent = estCur
 					changed = true
 				end
 			end
@@ -410,8 +452,12 @@ function NS:TrySyncFromCurrencyAPI()
 
 		local bestTot = (earned and earned > 0 and (not qty or earned >= qty)) and earned or qty
 		if bestTot and bestTot > 0 and db.totalPoints ~= bestTot then
+			local oldTot = db.totalPoints or 0
 			db.totalPoints = bestTot
 			updated = true
+			if bestTot > oldTot and (((time and time()) or 0) - (db.lastRankScanAt or 0) > 2) and self.AdvanceRankPoints then
+				self:AdvanceRankPoints(bestTot - oldTot)
+			end
 		end
 		if maxQty and maxQty >= 1000 and db.weeklyCap ~= maxQty then
 			db.weeklyCap = maxQty
@@ -631,6 +677,7 @@ end
 local function ExtractFromStrings(db)
 	local updated = false
 	local gotTotal, gotRankPts, gotCapInc, gotR14, gotRankName = false, false, false, false, false
+	local matchedRankMax = nil
 
 	local function NoteOwner(owner, ownerName)
 		if not owner then return end
@@ -649,13 +696,13 @@ local function ExtractFromStrings(db)
 		local matchedPts = false
 
 		if not gotTotal then
-			local totStr, capStr = string.match(lowFolded, "progreso de rango total%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
-				or string.match(lowFolded, "total rank progress%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
-				or string.match(lowFolded, "progresso de ranque total%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
-				or string.match(lowFolded, "gesamter rangfortschritt%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
-				or string.match(lowFolded, "progression de rang totale%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
-				or string.match(lowFolded, "общий прогресс ранга%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
-				or (rawNorm and string.match(rawNorm, "总军阶进度%s*[:：]?%s*([%d%.,]+)%s*/%s*([%d%.,]+)"))
+			local totStr, capStr = string.match(lowFolded, "progreso de rango total%s*:?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
+				or string.match(lowFolded, "total rank progress%s*:?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
+				or string.match(lowFolded, "progresso de ranque total%s*:?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
+				or string.match(lowFolded, "gesamter rangfortschritt%s*:?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
+				or string.match(lowFolded, "progression de rang totale%s*:?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
+				or string.match(lowFolded, "общий прогресс ранга%s*:?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
+				or (rawNorm and string.match(rawNorm, "总军阶进度%s*[:：]?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)"))
 			if totStr and capStr then
 				local totVal = NS.ParseNumber(totStr)
 				local capVal = NS.ParseNumber(capStr)
@@ -673,14 +720,14 @@ local function ExtractFromStrings(db)
 		end
 
 		if not gotRankPts then
-			local rCurStr, rMaxStr = string.match(lowFolded, "puntos de rango%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
-				or string.match(lowFolded, "rank points%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
-				or string.match(lowFolded, "pontos de ranque%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
-				or string.match(lowFolded, "pontos de classificacao%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
-				or string.match(lowFolded, "rangpunkte%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
-				or string.match(lowFolded, "points de rang%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
-				or string.match(lowFolded, "очки ранга%s*:?%s*([%d%.,]+)%s*/%s*([%d%.,]+)")
-				or (rawNorm and string.match(rawNorm, "军阶点数%s*[:：]?%s*([%d%.,]+)%s*/%s*([%d%.,]+)"))
+			local rCurStr, rMaxStr = string.match(lowFolded, "puntos de rango%s*:?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
+				or string.match(lowFolded, "rank points%s*:?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
+				or string.match(lowFolded, "pontos de ranque%s*:?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
+				or string.match(lowFolded, "pontos de classificacao%s*:?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
+				or string.match(lowFolded, "rangpunkte%s*:?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
+				or string.match(lowFolded, "points de rang%s*:?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
+				or string.match(lowFolded, "очки ранга%s*:?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
+				or (rawNorm and string.match(rawNorm, "军阶点数%s*[:：]?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)"))
 			if rCurStr and rMaxStr then
 				local rCur = NS.ParseNumber(rCurStr)
 				local rMax = NS.ParseNumber(rMaxStr)
@@ -690,6 +737,7 @@ local function ExtractFromStrings(db)
 						db.rankMax = rMax
 						updated = true
 					end
+					matchedRankMax = rMax
 					gotRankPts = true
 					matchedPts = true
 					NS:Debug("Match rank points: " .. rCur .. " / " .. rMax)
@@ -864,9 +912,9 @@ local function ExtractFromStrings(db)
 			for i = 1, scanCount do
 				local norm = scanNorms[i]
 				local owner = scanOwners[i]
-				local inPvPRoot = owner and (IsDescendantOf(owner, _G.PVPFrame) or IsDescendantOf(owner, _G.HonorFrame) or IsDescendantOf(owner, _G.PVPParentFrame))
+				local inPvPRoot = owner and (not IsOwnAddonFrame(owner)) and (IsDescendantOf(owner, _G.PVPFrame) or IsDescendantOf(owner, _G.HonorFrame) or IsDescendantOf(owner, _G.PVPParentFrame))
 				if inPvPRoot then
-					local aStr, bStr = string.match(norm, "(%d[%d%.,]*)%s*/%s*(%d[%d%.,]*)")
+					local aStr, bStr = string.match(norm, "(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
 					local aVal = aStr and NS.ParseNumber(aStr)
 					local bVal = bStr and NS.ParseNumber(bStr)
 					if aVal and bVal and aVal <= bVal then
@@ -878,12 +926,13 @@ local function ExtractFromStrings(db)
 							end
 							gotTotal = true
 							NoteOwner(owner, scanOwnerNames[i])
-						elseif not gotRankPts and bVal >= 200 and bVal < (db.weeklyCap or 8400) then
+						elseif not gotRankPts and bVal >= 200 and bVal <= 6000 and bVal < (db.weeklyCap or 8400) then
 							if db.rankCurrent ~= aVal or db.rankMax ~= bVal then
 								db.rankCurrent = aVal
 								db.rankMax = bVal
 								updated = true
 							end
+							matchedRankMax = bVal
 							gotRankPts = true
 							NoteOwner(owner, scanOwnerNames[i])
 						end
@@ -893,11 +942,21 @@ local function ExtractFromStrings(db)
 		end
 	end
 
+	if matchedRankMax and matchedRankMax > 0 then
+		db.lastRankScanAt = (time and time()) or db.lastRankScanAt or 0
+		if (db.rankNumber or 0) > 0 then
+			db.rankMaxByRank = db.rankMaxByRank or {}
+			db.rankMaxByRank[db.rankNumber] = matchedRankMax
+			db.rankMaxRank = db.rankNumber
+			db.rankMaxVerified = true
+		end
+	end
+
 	if gotTotal or gotRankPts then
 		db.lastScanAt = (time and time()) or db.lastScanAt or 0
 	end
 
-	return (gotTotal or gotRankPts), updated
+	return gotTotal, gotRankPts, updated
 end
 
 -- Escaneo sin closures ni tablas por frame mediante varargs directos de pcall
@@ -936,7 +995,7 @@ end
 local function CollectFrameRegions(frame)
 	if not frame or seenFrames[frame] then return end
 	seenFrames[frame] = true
-	if NS.frame and IsDescendantOf(frame, NS.frame) then return end
+	if IsOwnAddonFrame(frame) then return end
 	if not SafeIsShown(frame) then return end
 
 	if frame.GetRegions then
@@ -945,7 +1004,7 @@ local function CollectFrameRegions(frame)
 end
 
 CollectFrameTree = function(root)
-	if not root or (NS.frame and IsDescendantOf(root, NS.frame)) then return end
+	if not root or IsOwnAddonFrame(root) then return end
 	CollectFrameRegions(root)
 	if root.GetChildren then
 		HandleChildrenPcall(pcall(root.GetChildren, root))
@@ -968,7 +1027,7 @@ local function EnumerateAllVisibleFrames()
 	if not EnumerateFrames then return end
 	local frame = EnumerateFrames()
 	while frame do
-		if SafeIsShown(frame) and not (NS.frame and IsDescendantOf(frame, NS.frame)) then
+		if SafeIsShown(frame) and not IsOwnAddonFrame(frame) then
 			CollectFrameRegions(frame)
 		end
 		frame = EnumerateFrames(frame)
@@ -981,22 +1040,23 @@ function NS:ScanPvPUI(forceFull)
 
 	ResetScanBuffers()
 	CollectKnownPvPRoots()
-	local hasPoints, changed = ExtractFromStrings(db)
+	local gotTotal, gotRankPts, changed = ExtractFromStrings(db)
 
-	if hasPoints and not forceFull then
+	if gotTotal and gotRankPts and not forceFull then
 		ResetScanBuffers()
 		if (changed or apiChanged) and self.RefreshUI then self:RefreshUI() end
 		return true
 	end
 
-	-- Solo usar EnumerateFrames cuando se pide explicitamente o una sola vez mientras la UI PvP este abierta
+	-- Solo usar EnumerateFrames cuando falta alguno de los datos clave o al solicitar escaneo completo
 	local allowAutoFull = IsPvPFrameShown() and not didAutoFullScanThisOpen
-	if forceFull or (not hasPoints and allowAutoFull) then
+	if forceFull or ((not gotTotal or not gotRankPts) and allowAutoFull) or (not gotRankPts and not db.rankMaxVerified and IsPvPFrameShown()) then
 		didAutoFullScanThisOpen = true
 		ResetScanBuffers()
 		EnumerateAllVisibleFrames()
-		local fullPoints, fullChanged = ExtractFromStrings(db)
-		hasPoints = hasPoints or fullPoints
+		local fullTotal, fullRank, fullChanged = ExtractFromStrings(db)
+		gotTotal = gotTotal or fullTotal
+		gotRankPts = gotRankPts or fullRank
 		changed = changed or fullChanged
 	end
 
@@ -1011,6 +1071,7 @@ function NS:ScanPvPUI(forceFull)
 	end
 
 	ResetScanBuffers()
+	local hasPoints = (gotTotal or gotRankPts)
 	if (changed or apiChanged or hasPoints) and self.RefreshUI then
 		self:RefreshUI()
 	end
@@ -1019,7 +1080,9 @@ end
 
 function NS:DumpPvPUI()
 	local db = self:EnsureDB()
-	self.Print("Dump PvP (Monedas / UI):")
+	self.Print(string.format("Dump PvP: R%d (%d/%d | maxRank=%d | ver=%s) | Total %d/%d",
+		db.rankNumber or 0, db.rankCurrent or 0, db.rankMax or 0, db.rankMaxRank or 0,
+		tostring(db.rankMaxVerified), db.totalPoints or 0, db.weeklyCap or 0))
 	if db.rankCurrencyID then
 		self.Print(string.format("  CurrencyID cache: %d | Total %d/%d", db.rankCurrencyID, db.totalPoints or 0, db.weeklyCap or 0))
 	end
@@ -1096,6 +1159,7 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 		if numStr then
 			local pts = NS.ParseNumber(numStr)
 			if pts and pts > 0 then
+				didAutoFullScanThisOpen = false
 				NS:AddChatPoints(pts)
 				NS:SyncCharacterPvPStats()
 				NS:TrySyncFromCurrencyAPI()
@@ -1105,13 +1169,18 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 			NS:Debug(event .. ": " .. norm)
 		end
 	elseif event == "CURRENCY_DISPLAY_UPDATE" then
+		didAutoFullScanThisOpen = false
 		NS:TrySyncFromCurrencyAPI()
 		if IsPvPFrameShown() then NS:ScheduleScan(0.2, false) end
 	elseif event == "PLAYER_PVP_KILLS_CHANGED" or event == "PLAYER_PVP_RANK_CHANGED" or event == "PVP_RATED_STATS_UPDATE" or event == "HONOR_XP_UPDATE" or event == "UPDATE_BATTLEFIELD_SCORE" or event == "HONOR_CURRENCY_UPDATE" then
+		if event == "PLAYER_PVP_RANK_CHANGED" or event == "UPDATE_BATTLEFIELD_SCORE" then
+			didAutoFullScanThisOpen = false
+		end
 		NS:SyncCharacterPvPStats()
 		NS:TrySyncFromCurrencyAPI()
 		if IsPvPFrameShown() then NS:ScheduleScan(0.2, true) end
 	elseif event == "QUEST_TURNED_IN" then
+		didAutoFullScanThisOpen = false
 		local qid = NS.IsPlain(arg1) and tonumber(arg1) or nil
 		if qid and qid > 0 then
 			local db = NS:EnsureDB()

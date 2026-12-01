@@ -6,11 +6,12 @@ local NS = _G[ADDON_NAME] or {}
 _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
-NS.VERSION = "4.1.0"
+NS.VERSION = "4.2.0"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
 NS.GITHUB_URL = "https://github.com/deathztalker/WarlordRank"
+NS.BRAND_ICON = "Interface\\AddOns\\WarlordRank\\Media\\Icon"
 
 local cachedTheme = nil
 local dbInitialized = false
@@ -65,6 +66,9 @@ local DEFAULTS = {
 	rankName = "",
 	rankCurrent = 0,
 	rankMax = 900,
+	rankMaxRank = 0,
+	rankMaxVerified = false,
+	rankMaxByRank = {},
 	rankProgressPct = 0,
 	hkToday = 0,
 	hkYesterday = 0,
@@ -103,6 +107,7 @@ local DEFAULTS = {
 	pos = { point = "CENTER", relPoint = "CENTER", x = 0, y = 0 },
 	cachedPvPFrame = nil,
 	lastScanAt = 0,
+	lastRankScanAt = 0,
 	r14Target = 24750,
 	avIgnored = 0,
 	rankCurrencyID = nil,
@@ -518,6 +523,47 @@ function NS:GetWeeklySummary()
 	return cachedWeekly
 end
 
+function NS:GetExpectedRankMax(rankNum)
+	local db = self:EnsureDB()
+	local r = math.max(0, math.floor(tonumber(rankNum) or 0))
+	if r >= 14 then
+		return 0, true
+	end
+	if db.rankMaxByRank and type(db.rankMaxByRank[r]) == "number" and db.rankMaxByRank[r] > 0 then
+		return db.rankMaxByRank[r], true
+	end
+	return 750 + (r * 150), false
+end
+
+function NS:AdvanceRankPoints(delta)
+	delta = tonumber(delta) or 0
+	if delta == 0 then return end
+	local db = self:EnsureDB()
+	db.rankCurrent = math.max(0, (db.rankCurrent or 0) + delta)
+
+	local curRank = math.max(0, tonumber(db.rankNumber) or 0)
+	if curRank < 14 then
+		local guard = 0
+		while (db.rankMax or 0) > 0 and db.rankCurrent >= db.rankMax and curRank < 14 and guard < 14 do
+			guard = guard + 1
+			db.rankCurrent = db.rankCurrent - db.rankMax
+			curRank = curRank + 1
+			db.rankNumber = curRank
+			if curRank > (db.highestRankNumber or 0) then
+				db.highestRankNumber = curRank
+			end
+			local nextMax, verified = self:GetExpectedRankMax(curRank)
+			if nextMax > 0 then
+				db.rankMax = nextMax
+				db.rankMaxRank = curRank
+				db.rankMaxVerified = verified
+			end
+			if self.ResetAutoScanFlag then self:ResetAutoScanFlag() end
+			if self.ScheduleScan then self:ScheduleScan(0.35, true) end
+		end
+	end
+end
+
 function NS:AddChatPoints(pts)
 	pts = tonumber(pts)
 	if not pts or pts <= 0 then return end
@@ -538,11 +584,7 @@ function NS:AddChatPoints(pts)
 
 	if delta ~= 0 then
 		db.totalPoints = math.max(0, (db.totalPoints or 0) + delta)
-		db.rankCurrent = math.max(0, (db.rankCurrent or 0) + delta)
-		if (db.rankMax or 0) > 0 and db.rankCurrent >= db.rankMax then
-			db.rankCurrent = db.rankCurrent % db.rankMax
-			if self.ScheduleScan then self:ScheduleScan(0.5) end
-		end
+		self:AdvanceRankPoints(delta)
 		self.session.pts = math.max(0, (self.session.pts or 0) + delta)
 	end
 
@@ -582,11 +624,7 @@ function NS:RecordMatch(mapName, isWin, queueSec, matchSec, customTime)
 
 	if (now - (self.lastChatPointsAt or 0)) > 3 then
 		db.totalPoints = math.max(0, (db.totalPoints or 0) + pts)
-		db.rankCurrent = math.max(0, (db.rankCurrent or 0) + pts)
-		if (db.rankMax or 0) > 0 and db.rankCurrent >= db.rankMax then
-			db.rankCurrent = db.rankCurrent % db.rankMax
-			if self.ScheduleScan then self:ScheduleScan(0.5) end
-		end
+		self:AdvanceRankPoints(pts)
 		self.session.pts = (self.session.pts or 0) + pts
 		self.lastAutoMatchPtsAt = now
 		self.lastAutoMatchPts = pts
@@ -739,7 +777,7 @@ function NS:ComputeStats()
 		highestRankNumber = math.max(0, tonumber(db.highestRankNumber) or 0),
 		highestRankName = type(db.highestRankName) == "string" and db.highestRankName or "",
 		avIgnored = math.max(0, tonumber(db.avIgnored) or 0),
-		nextRank = calcGoal(rankMax - rankCur, false),
+		nextRank = ((db.rankNumber or 0) >= 14 or isR14) and calcGoal(0, false) or calcGoal(rankMax - rankCur, false),
 		cap = calcGoal(weeklyCap - totalPts, true),
 		r14 = calcGoal(r14Target - totalPts, true),
 	}

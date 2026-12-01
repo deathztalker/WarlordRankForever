@@ -107,6 +107,7 @@ local function FinishActiveMatch(qState, winner, now)
 	NS.Print(string.format(L.MATCH_PRINT_FMT,
 		resWord, mapName, entry.pts, NS.FormatMMSS(matchSec), db.totalPoints or 0, db.weeklyCap or 8400))
 
+	if NS.ResetAutoScanFlag then NS.ResetAutoScanFlag() end
 	if NS.SyncCharacterPvPStats then NS:SyncCharacterPvPStats() end
 	if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
 	if NS.ScheduleScan then NS:ScheduleScan(0.8, true) end

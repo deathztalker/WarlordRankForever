@@ -1,6 +1,10 @@
+<p align="center">
+  <img src="Media/Icon.png" width="128" height="128" alt="WarlordRank Icon" />
+</p>
+
 # WarlordRank
 
-![Version](https://img.shields.io/badge/version-4.1.0-cc2222)
+![Version](https://img.shields.io/badge/version-4.2.0-cc2222)
 ![Interface](https://img.shields.io/badge/WoW_Forever-16001%20%7C%2030300-f2b705)
 ![Languages](https://img.shields.io/badge/languages-7-2ea44f)
 ![License](https://img.shields.io/badge/license-MIT-blue)
@@ -24,7 +28,7 @@
   - **English** (`enUS`/`enGB`), **Español** (`esES`/`esMX`), **Português** (`ptBR`), **Deutsch** (`deDE`), **Français** (`frFR`), **Русский** (`ruRU`), **简体中文** (`zhCN`).
   - Automatically follows your game client locale (`Auto`) or switches instantly without `/reload`.
 - **Standalone Draggable Minimap Icon:** Class-colored rank crest icon with color-coded queue/pop/weekly status dot and zero external libraries (`LibDBIcon` not required).
-- **Zero-Churn Performance & Secret-Value Safe:** Reusable scan buffers, idle-hidden `OnUpdate` frames, and `pcall` + secret-value guards compatible with modern WoW 12.0+ / Forever engine (`16001`) and 3.3.5a (`30300`).
+- **Custom Brand Icon & Zero-Churn Performance:** Features a custom high-craft Warlord Rank 14 icon (`Media/Icon.tga` / `Media/Icon.png`), reusable scan buffers, idle-hidden `OnUpdate` frames, and `pcall` + secret-value guards compatible with modern WoW 12.0+ / Forever engine (`16001`) and 3.3.5a (`30300`).
 
 ---
 

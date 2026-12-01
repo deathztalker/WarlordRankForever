@@ -100,6 +100,7 @@ local function EnsureEmbedWidgets(host, ref)
 	if not embedRoot then
 		embedRoot = CreateFrame("Frame", "WarlordRankPvPEmbed", host)
 		embedRoot:EnableMouse(false)
+		NS.embedFrame = embedRoot
 
 		-- Tarjeta izquierda (debajo de "Puntos de rango"): Siguiente Rango, Cap Semanal y Meta R14 + HK Totales + telemetria
 		local left = CreateFrame("Frame", nil, embedRoot)
@@ -418,11 +419,17 @@ function NS:RefreshPvPEmbed()
 	emb.lReset:SetText(L.RESET_SHORT .. " " .. NS.FormatResetCountdown(w.secUntilReset))
 
 	-- Barras del embed (Siguiente Rango, Cap Semanal y Meta R14)
-	local rankPct = self.Clamp(st.rankCur / math.max(1, st.rankMax), 0, 1) * 100
-	local rankEta = st.nextRank.net > 0 and string.format("~%d %s", st.nextRank.bgs, L.BG_SHORT) or "|cff44ee66OK|r"
-	emb.barRank.value:SetText(string.format("%d/%d (%.1f%%) · %s", st.rankCur, st.rankMax, rankPct, rankEta))
-	UI.SetBarTarget(emb.barRank, st.rankCur, st.rankMax, false)
-	UI.SetBarFillGradient(emb.barRank, 0.92, 0.66, 0.16)
+	if (db.rankNumber or 0) >= 14 or st.isR14 then
+		emb.barRank.value:SetText("|cff44ee66MAX|r")
+		UI.SetBarTarget(emb.barRank, 1, 1, false)
+		UI.SetBarFillGradient(emb.barRank, 1.0, 0.82, 0.22)
+	else
+		local rankPct = self.Clamp(st.rankCur / math.max(1, st.rankMax), 0, 1) * 100
+		local rankEta = st.nextRank.net > 0 and string.format("~%d %s", st.nextRank.bgs, L.BG_SHORT) or "|cff44ee66OK|r"
+		emb.barRank.value:SetText(string.format("%d/%d (%.1f%%) · %s", st.rankCur, st.rankMax, rankPct, rankEta))
+		UI.SetBarTarget(emb.barRank, st.rankCur, st.rankMax, false)
+		UI.SetBarFillGradient(emb.barRank, 0.92, 0.66, 0.16)
+	end
 
 	local capPct = self.Clamp(st.totalPts / math.max(1, st.weeklyCap), 0, 1) * 100
 	local capEta = st.cap.net > 0 and string.format("~%d %s", st.cap.bgs, L.BG_SHORT) or "|cff44ee66OK|r"

@@ -1516,17 +1516,17 @@ function NS:RefreshUI()
 		end
 	end
 
-	-- Icono de rango o faccion
+	-- Icono de rango, marca WarlordRank o faccion
 	local rankIcon = self:GetRankIconPath(db.rankNumber)
 	local validRankIcon = rankIcon and (type(_G.GetFileIDFromPath) ~= "function" or _G.GetFileIDFromPath(rankIcon))
 	if validRankIcon then
 		ui.crestTex:SetTexture(rankIcon)
 		if not ui.crestTex:GetTexture() then
-			ui.crestTex:SetTexture(theme.crest)
+			ui.crestTex:SetTexture(NS.BRAND_ICON or theme.crestFallback)
 			if not ui.crestTex:GetTexture() then ui.crestTex:SetTexture(theme.crestFallback) end
 		end
 	else
-		ui.crestTex:SetTexture(theme.crest)
+		ui.crestTex:SetTexture(NS.BRAND_ICON or theme.crest)
 		if not ui.crestTex:GetTexture() then ui.crestTex:SetTexture(theme.crestFallback) end
 	end
 
@@ -1565,7 +1565,14 @@ function NS:RefreshUI()
 		widget.value:SetText(string.format("%d / %d (" .. pctFmt .. ")", cur, maxV, frac * 100))
 		SetBarTarget(widget, cur, safeMax, false)
 	end
-	setBar(ui.barRank, st.rankCur, st.rankMax)
+	if (db.rankNumber or 0) >= 14 or st.isR14 then
+		ui.barRank.value:SetText("|cff44ee66MAX (100%)|r")
+		SetBarTarget(ui.barRank, 1, 1, false)
+		SetBarFillGradient(ui.barRank, 1.0, 0.82, 0.22)
+	else
+		setBar(ui.barRank, st.rankCur, st.rankMax)
+		SetBarFillGradient(ui.barRank, 0.92, 0.66, 0.16)
+	end
 	setBar(ui.barCap, st.totalPts, st.weeklyCap)
 	setBar(ui.barR14, st.totalPts, st.r14Target)
 	if st.isCapped then
@@ -1877,7 +1884,7 @@ function NS:UpdateMinimapButton()
 	end
 	local rankIcon = self:GetRankIconPath(db.rankNumber)
 	local validRank = rankIcon and (type(_G.GetFileIDFromPath) ~= "function" or _G.GetFileIDFromPath(rankIcon))
-	minimapBtn.icon:SetTexture(validRank and rankIcon or theme.crestFallback)
+	minimapBtn.icon:SetTexture(validRank and rankIcon or (NS.BRAND_ICON or theme.crestFallback))
 	if not minimapBtn.icon:GetTexture() then
 		minimapBtn.icon:SetTexture(theme.crestFallback)
 	end
@@ -1975,6 +1982,7 @@ local function CreateMinimapButton(theme)
 	b.dot = dot
 	b.dotPulse = MakePulseAnim(dot, 0.25, 1.0, 0.55)
 	minimapBtn = b
+	NS.minimapBtn = b
 end
 
 function NS:InitUI()
