@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "4.8.5"
+NS.VERSION = "4.9.0"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -90,6 +90,9 @@ NS.lastServerPtsRemaining = 0
 NS.lastChatBonusExtra = 0
 NS.lastChatBonusExtraAt = 0
 NS.lastChatBonusExtraUsed = true
+NS.milestonesArmed = false
+NS.baselineRank = nil
+NS.baselineCappedWeek = nil
 
 -- Defaults persistentes por personaje
 local DEFAULTS = {
@@ -606,6 +609,7 @@ function NS:CheckWeeklyRollover()
 		db.observedMapBonus = {}
 		db.holidayBonusMap = nil
 		db.holidayBonusAt = 0
+		self.baselineCappedWeek = nil
 		self:MarkWeeklyDirty()
 	else
 		db.weekKey = wk
@@ -990,7 +994,9 @@ function NS:RecordConfirmedServerTotal(newTotal, sourceTag)
 	if newTotal > self.lastConfirmedServerTotal then
 		local delta = newTotal - self.lastConfirmedServerTotal
 		self.lastConfirmedServerTotal = newTotal
-		return self:OnServerPointsGain(delta, sourceTag)
+		local gainRes = self:OnServerPointsGain(delta, sourceTag)
+		if self.CheckMilestones then self:CheckMilestones() end
+		return gainRes
 	elseif newTotal < self.lastConfirmedServerTotal then
 		self.lastConfirmedServerTotal = newTotal
 	end
@@ -1480,6 +1486,44 @@ function NS:AdvanceRankPoints(delta)
 			if self.ResetAutoScanFlag then self:ResetAutoScanFlag() end
 			if self.ScheduleScan then self:ScheduleScan(0.35, true) end
 		end
+		if guard > 0 and self.CheckMilestones then
+			self:CheckMilestones()
+		end
+	end
+end
+
+function NS:InitMilestoneBaseline()
+	local db = self:EnsureDB()
+	self.baselineRank = math.max(0, tonumber(db.rankNumber) or 0)
+	local tot = tonumber(db.totalPoints) or 0
+	local cap = math.max(1, tonumber(db.weeklyCap) or 8400)
+	self.baselineCappedWeek = (tot >= cap) and (db.weekKey or 0) or nil
+	self.milestonesArmed = true
+end
+
+function NS:CheckMilestones()
+	if not self.milestonesArmed then return end
+	local db = self:EnsureDB()
+	local L = self.L or {}
+	local curRank = math.max(0, tonumber(db.rankNumber) or 0)
+	if self.baselineRank ~= nil and curRank > self.baselineRank then
+		self.baselineRank = curRank
+		local rName = (type(db.rankName) == "string" and db.rankName ~= "" and db.rankName)
+			or (self.GetLocalizedRankTitle and self:GetLocalizedRankTitle(curRank)) or ""
+		if L.MILESTONE_RANK_UP_FMT then
+			NS.Print("|cffffd100" .. string.format(L.MILESTONE_RANK_UP_FMT, curRank, rName) .. "|r")
+		end
+		if self.TriggerRankCelebration then self:TriggerRankCelebration() end
+	end
+
+	local tot = tonumber(db.totalPoints) or 0
+	local cap = math.max(1, tonumber(db.weeklyCap) or 8400)
+	if tot >= cap and self.baselineCappedWeek ~= (db.weekKey or 0) then
+		self.baselineCappedWeek = db.weekKey or 0
+		if L.MILESTONE_CAP_FMT then
+			NS.Print("|cff44ee66" .. string.format(L.MILESTONE_CAP_FMT, NS.FormatNumber(tot), NS.FormatNumber(cap)) .. "|r")
+		end
+		if self.TriggerCapCelebration then self:TriggerCapCelebration() end
 	end
 end
 
@@ -1578,6 +1622,9 @@ function NS:AddChatPoints(pts)
 			self.lastConfirmedServerTotal = db.totalPoints
 		end
 		self:AdvanceRankPoints(delta)
+		if delta > 0 and self.CheckMilestones then
+			self:CheckMilestones()
+		end
 	end
 	if sessionDelta ~= 0 then
 		self.session.pts = math.max(0, (self.session.pts or 0) + sessionDelta)
@@ -2059,6 +2106,7 @@ SlashCmdList["WARLORDRANK"] = function(msg)
 			NS.lastConfirmedServerTotal = nil
 			if cap and cap > 0 then db.weeklyCap = cap end
 			NS:SyncRankFromTotalPoints(true)
+			NS:InitMilestoneBaseline()
 			if NS.RefreshUI then NS:RefreshUI() end
 			NS.Print(string.format("%s %d / %d (R%d: %d/%d)", L.SET_OK, db.totalPoints, db.weeklyCap, db.rankNumber or 0, db.rankCurrent or 0, db.rankMax or 0))
 		else
@@ -2091,6 +2139,7 @@ loader:SetScript("OnEvent", function(_, event, arg1)
 		if NS.InitScanner then NS:InitScanner() end
 		if NS.InitTracker then NS:InitTracker() end
 		if NS.InitUI then NS:InitUI() end
+		NS:InitMilestoneBaseline()
 		NS.Print(string.format(NS.L.LOADED, NS.VERSION))
 	end
 end)

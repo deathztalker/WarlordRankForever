@@ -1,5 +1,15 @@
 # Changelog
 
+## v4.9.0
+- **Interactive 14-Rank Progression Roadmap (`UI.lua`, `Locale.lua`):**
+  - Hovering the Rank Crest emblem in the header now reveals a color-coded **14-Rank Progression Roadmap (24,750 pts)** showing each rank's requirement, cumulative threshold, target week, completed ranks (`[OK]`), your current next target (`>` with exact remaining points), and ranks reachable inside your current Weekly Cap.
+  - **Click** the Rank Crest to jump cleanly to Overview with a crest flash; **Shift+Click** it to print the full 14-rank table in chat.
+- **Clickable Per-Map History Filter (`UI.lua`, `Locale.lua`):**
+  - Clicking any battleground row in **Map Breakdown** filters **Recent Matches** to show only matches from that battleground (highlighting the selected map border in gold and displaying the active filter count), with zero extra table allocations (`filteredMatchIndices`). Clicking the same map again (or Right-clicking) clears the filter cleanly, and Right-click Bonus toggling / `Shift+Right-click` deleting remain mapped to the exact underlying match entry.
+- **Login-Safe Milestone Celebrations (`Core.lua`, `UI.lua`, `Locale.lua`):**
+  - Added `InitMilestoneBaseline()` & `CheckMilestones()` armed strictly after `PLAYER_LOGIN` and reset cleanly on `/wr set` & weekly rollovers: announces live **Rank Up!** and **Weekly Cap Reached!** milestones in chat with a golden crest or bar flash when the dashboard is visible.
+  - Expanded localization coverage across all 7 languages (`256/256` key parity).
+
 ## v4.8.5
 - **Hidden-Window Fast-Path & Event/Ticker Deduplication (`UI.lua`, `BattlegroundTracker.lua`, `Core.lua`):**
   - Added an early fast-path in `NS:RefreshUI()` when `WarlordRankFrame` is hidden: updates only minimap badge/toggle button (plus PvP Embed when open) without running full `ComputeStats()` or touching dashboard widgets while farming BGs.

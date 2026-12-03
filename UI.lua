@@ -31,6 +31,8 @@ local pvpToggleBtn = nil
 local minimapBtn = nil
 local historyScroll = 0
 local mapScroll = 0
+local historyMapFilter = nil
+local filteredMatchIndices = {}
 local RefreshHistoryTab
 
 -- Animator Lerp para StatusBars (solo corre mientras alguna barra esta interpolando)
@@ -1484,6 +1486,8 @@ local function ShowMapTooltip(row)
 	GameTooltip:AddDoubleLine(L.TT_AVG_QUEUE, qStr, 0.8, 0.8, 0.8, 0.45, 0.88, 1.0)
 	GameTooltip:AddDoubleLine(L.TT_AVG_BG, string.format("%.1f %s", ms.avgPts or 0, ptsUnit), 0.8, 0.8, 0.8, 1, 0.88, 0.45)
 	GameTooltip:AddDoubleLine(L.TT_MAP_TOTAL_PTS, string.format("+%s %s", NS.FormatNumber(ms.ptsSum or 0), ptsUnit), 0.8, 0.8, 0.8, 0.40, 0.92, 0.58)
+	GameTooltip:AddLine(" ")
+	GameTooltip:AddLine(L.TT_MAP_FILTER_HINT, 0.55, 0.82, 1.0, true)
 	GameTooltip:Show()
 end
 
@@ -1582,6 +1586,17 @@ local function BuildHistoryTab(parent, theme)
 		end
 		row:SetScript("OnEnter", function(r) ShowMapTooltip(r) end)
 		row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+		row:SetScript("OnMouseUp", function(r, mouseBtn)
+			if mouseBtn == "RightButton" or historyMapFilter == r._mapName then
+				historyMapFilter = nil
+			elseif r._mapName then
+				historyMapFilter = r._mapName
+			end
+			historyScroll = 0
+			if RefreshHistoryTab then
+				RefreshHistoryTab(NS:ComputeStats(), NS:EnsureDB())
+			end
+		end)
 		AttachHoverHighlight(row, gl[1], gl[2], gl[3], 0.08)
 
 		local name = MakeText(row, "GameFontHighlightSmall", "LEFT")
@@ -1630,13 +1645,22 @@ local function BuildHistoryTab(parent, theme)
 
 	local matchCount = MakeText(parent, "GameFontHighlightSmall", "RIGHT")
 	matchCount:SetPoint("TOPRIGHT", -14, -158)
-	matchCount:SetWidth(90)
+	matchCount:SetWidth(116)
 	matchCount:SetTextColor(0.58, 0.72, 0.88)
 	ui.matchCount = matchCount
 
 	local function ScrollHistory(delta)
 		local dbCur = NS:EnsureDB()
-		local totalH = #(dbCur.history or {})
+		local hist = dbCur.history or {}
+		local totalH = #hist
+		if historyMapFilter then
+			totalH = 0
+			for hi = 1, #hist do
+				if hist[hi] and hist[hi].map == historyMapFilter then
+					totalH = totalH + 1
+				end
+			end
+		end
 		local maxScroll = math.max(0, totalH - 5)
 		local nextScroll = NS.Clamp(historyScroll - delta, 0, maxScroll)
 		if nextScroll ~= historyScroll then
@@ -1940,7 +1964,7 @@ local function BuildSettingsTab(parent, theme, db)
 
 	local questSub = MakeText(questSubBtn, "GameFontHighlightSmall", "RIGHT")
 	questSub:SetAllPoints()
-	questSub:SetText("(-0)")
+	questSub:SetText("(0)")
 	questSub:SetTextColor(0.45, 0.90, 0.55)
 
 	local qPlus = MakeFlatButton(questRow, 20, 18, "+", theme)
@@ -2249,6 +2273,12 @@ RefreshHistoryTab = function(st, db)
 			if row.bonusStripe then
 				row.bonusStripe:SetShown(isBonusMap)
 			end
+			local bd = NS:GetTheme().border
+			if historyMapFilter ~= nil and historyMapFilter == mName then
+				SetBackdropBorder(row, 1.0, 0.84, 0.28, 0.95)
+			else
+				SetBackdropBorder(row, bd[1], bd[2], bd[3], (i % 2 == 0) and 0.48 or 0.55)
+			end
 			row.bar:SetValue(mwr)
 			if mwr >= 55 then
 				row.bar:SetStatusBarColor(0.24, 0.84, 0.48, 1)
@@ -2267,22 +2297,50 @@ RefreshHistoryTab = function(st, db)
 	end
 
 	local history = db.history or {}
-	local totalH = #history
-	local maxScroll = math.max(0, totalH - 5)
+	local rawTotal = #history
+	for k in pairs(filteredMatchIndices) do filteredMatchIndices[k] = nil end
+	local nFilt = 0
+	if historyMapFilter then
+		for hi = 1, rawTotal do
+			local hh = history[hi]
+			if hh and hh.map == historyMapFilter then
+				nFilt = nFilt + 1
+				filteredMatchIndices[nFilt] = hi
+			end
+		end
+		if nFilt == 0 then
+			historyMapFilter = nil
+		end
+	end
+	if not historyMapFilter then
+		for hi = 1, rawTotal do
+			nFilt = nFilt + 1
+			filteredMatchIndices[nFilt] = hi
+		end
+	end
+
+	local maxScroll = math.max(0, nFilt - 5)
 	historyScroll = NS.Clamp(historyScroll, 0, maxScroll)
 	if ui.matchCount then
-		if totalH > 5 then
-			ui.matchCount:SetText(string.format("%d-%d / %d", historyScroll + 1, math.min(totalH, historyScroll + 5), totalH))
-		elseif totalH > 0 then
-			ui.matchCount:SetText(string.format("%d %s", totalH, L.BG_SHORT))
+		if historyMapFilter then
+			if nFilt > 5 then
+				ui.matchCount:SetText(string.format("|cffffcc33%s %d-%d/%d|r", L.FILTER_ACTIVE_TAG, historyScroll + 1, math.min(nFilt, historyScroll + 5), nFilt))
+			else
+				ui.matchCount:SetText(string.format("|cffffcc33%s: %d|r", L.FILTER_ACTIVE_TAG, nFilt))
+			end
+		elseif nFilt > 5 then
+			ui.matchCount:SetText(string.format("%d-%d / %d", historyScroll + 1, math.min(nFilt, historyScroll + 5), nFilt))
+		elseif nFilt > 0 then
+			ui.matchCount:SetText(string.format("%d %s", nFilt, L.BG_SHORT))
 		else
 			ui.matchCount:SetText("")
 		end
 	end
 	for i = 1, 5 do
 		local row = ui.matchRows[i]
-		local idx = totalH - historyScroll - i + 1
-		local h = idx >= 1 and history[idx] or nil
+		local fIdx = nFilt - historyScroll - i + 1
+		local idx = fIdx >= 1 and filteredMatchIndices[fIdx] or nil
+		local h = idx and history[idx] or nil
 		if row and h then
 			row._matchData = h
 			row._matchIdx = idx
@@ -2721,6 +2779,67 @@ function NS:RefreshUI()
 	if self.RefreshPvPEmbed then self:RefreshPvPEmbed(st) end
 end
 
+function NS:TriggerRankCelebration()
+	if self.frame and self.frame:IsShown() and ui.crestFlash then
+		TriggerFlash(ui.crestFlash, ui.crestFlashAnim)
+	end
+end
+
+function NS:TriggerCapCelebration()
+	if self.frame and self.frame:IsShown() and ui.barCap and ui.barCap.flashTex then
+		TriggerFlash(ui.barCap.flashTex, ui.barCap.flashAnim)
+	end
+end
+
+local function ShowRankRoadmapTooltip(anchorFrame)
+	if not GameTooltip then return end
+	local db = NS:EnsureDB()
+	local L = NS.L
+	local curRank = math.max(0, tonumber(db.rankNumber) or 0)
+	local totalPts = math.max(0, tonumber(db.totalPoints) or 0)
+	local weeklyCap = math.max(1, tonumber(db.weeklyCap) or 8400)
+	local pShort = L.PTS_SHORT or "p"
+
+	GameTooltip:SetOwner(anchorFrame, "ANCHOR_RIGHT")
+	GameTooltip:ClearLines()
+	GameTooltip:AddLine(L.TT_ROADMAP_TITLE, 1.0, 0.84, 0.28)
+	GameTooltip:AddLine(L.TT_ROADMAP_LEGEND, 0.70, 0.74, 0.82)
+	GameTooltip:AddLine(" ")
+
+	local cum = 0
+	for i = 1, #NS.RANK_TABLE do
+		local row = NS.RANK_TABLE[i]
+		local req = NS:GetExpectedRankMax(i - 1)
+		cum = cum + req
+		local wkStr = string.format(L.WEEK_NUM_SHORT, row.week)
+		local lr, lg, lb, rr, rg, rb, leftStr, rightStr
+		if i <= curRank then
+			lr, lg, lb, rr, rg, rb = 0.35, 0.90, 0.52, 0.45, 0.86, 0.58
+			leftStr = string.format("[OK] R%02d (+%d)", i, req)
+			rightStr = string.format("%s · %s", NS.FormatNumber(cum), wkStr)
+		elseif i == (curRank + 1) then
+			lr, lg, lb, rr, rg, rb = 1.0, 0.86, 0.28, 1.0, 0.90, 0.42
+			leftStr = string.format("> R%02d (+%d)", i, req)
+			rightStr = string.format("%s · -%d%s (%s)", NS.FormatNumber(cum), math.max(0, cum - totalPts), pShort, wkStr)
+		elseif cum <= weeklyCap then
+			lr, lg, lb, rr, rg, rb = 0.85, 0.90, 0.98, 0.78, 0.86, 0.96
+			leftStr = string.format("  R%02d (+%d)", i, req)
+			rightStr = string.format("%s · %s", NS.FormatNumber(cum), wkStr)
+		else
+			local is14 = (i == 14)
+			lr, lg, lb = is14 and 0.95 or 0.58, is14 and 0.78 or 0.62, is14 and 0.34 or 0.70
+			rr, rg, rb = lr, lg, lb
+			leftStr = string.format("  R%02d (+%d)", i, req)
+			rightStr = string.format("%s · %s", NS.FormatNumber(cum), wkStr)
+		end
+		GameTooltip:AddDoubleLine(leftStr, rightStr, lr, lg, lb, rr, rg, rb)
+	end
+
+	GameTooltip:AddLine(" ")
+	GameTooltip:AddLine(L.TT_ROADMAP_HINT, 0.55, 0.82, 1.0)
+	GameTooltip:Show()
+end
+
 local function ShowTooltip(selfFrame)
 	if not GameTooltip then return end
 	local db = NS:EnsureDB()
@@ -3133,11 +3252,25 @@ function NS:InitUI()
 	local crestFrame = CreateFrame("Frame", nil, f)
 	crestFrame:SetSize(32, 32)
 	crestFrame:SetPoint("TOPLEFT", 9, -9)
+	crestFrame:EnableMouse(true)
 	crestHalo:SetPoint("CENTER", crestFrame, "CENTER", 0, 0)
 	crestPulse = MakePulseAnim(crestHalo, 0.14, 0.36, 2.2)
 	if crestPulse and f:IsShown() then crestPulse:Play() end
 	ApplyCardBackdrop(crestFrame, { 0.04, 0.04, 0.07, 0.96 }, { 0.015, 0.015, 0.03, 0.98 }, { 0.74, 0.58, 0.24 }, 0.95)
 	AddCornerAccents(crestFrame, 1.0, 0.84, 0.34, 0.90, 4)
+	AttachHoverHighlight(crestFrame, 1.0, 0.88, 0.36, 0.16)
+	crestFrame:SetScript("OnEnter", function(cf) ShowRankRoadmapTooltip(cf) end)
+	crestFrame:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	crestFrame:SetScript("OnMouseUp", function()
+		if IsShiftKeyDown and IsShiftKeyDown() and SlashCmdList and SlashCmdList["WARLORDRANK"] then
+			SlashCmdList["WARLORDRANK"]("ranks")
+		else
+			if ui.crestFlash then TriggerFlash(ui.crestFlash, ui.crestFlashAnim) end
+			db.collapsed = false
+			db.activeTab = "overview"
+			NS:RefreshUI()
+		end
+	end)
 
 	local crestTex = crestFrame:CreateTexture(nil, "ARTWORK")
 	crestTex:SetPoint("TOPLEFT", 2, -2)
