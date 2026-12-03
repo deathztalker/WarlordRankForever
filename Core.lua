@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "4.8.2"
+NS.VERSION = "4.8.3"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"

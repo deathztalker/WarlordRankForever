@@ -11,6 +11,7 @@ local wasEmbedShown = false
 local lastEmbedState = nil
 local lastEmbedLocale = nil
 local lastEmbedRefW = nil
+local lastEmbedBaseLvl = nil
 local emb = {}
 
 local GOLD_BD = { 0.68, 0.54, 0.24 }
@@ -55,12 +56,14 @@ end
 
 local function RaiseEmbedLevels(host, ref)
 	if not embedRoot then return end
-	if embedRoot.SetFrameStrata then
-		embedRoot:SetFrameStrata("HIGH")
-	end
 	local hLvl = (host and host.GetFrameLevel and host:GetFrameLevel()) or 1
 	local rLvl = (ref and ref.GetFrameLevel and ref:GetFrameLevel()) or 1
 	local baseLvl = math.max(hLvl, rLvl) + 40
+	if lastEmbedBaseLvl == baseLvl then return end
+	lastEmbedBaseLvl = baseLvl
+	if embedRoot.SetFrameStrata then
+		embedRoot:SetFrameStrata("HIGH")
+	end
 	embedRoot:SetFrameLevel(baseLvl)
 	if emb.left then emb.left:SetFrameLevel(baseLvl + 2) end
 	if emb.right then emb.right:SetFrameLevel(baseLvl + 2) end
@@ -72,7 +75,11 @@ local function RaiseEmbedLevels(host, ref)
 			b:SetFrameLevel(baseLvl + 6)
 			if b.EnableMouse then b:EnableMouse(true) end
 			if b.RegisterForClicks then
-				b:RegisterForClicks("LeftButtonUp")
+				if b == emb.modeBtn then
+					b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+				else
+					b:RegisterForClicks("LeftButtonUp")
+				end
 			end
 		end
 	end
@@ -86,11 +93,12 @@ local function ToggleDashboard()
 		db.docked = false
 	end
 	if NS.UpdateDockLayout then NS:UpdateDockLayout() end
-	if NS.RefreshUI then NS:RefreshUI() end
+	if isOpen and NS.RefreshUI then NS:RefreshUI() end
 end
 
 local function OpenHistoryTab()
 	local db = NS:EnsureDB()
+	local wasShown = (NS.frame and NS.frame:IsShown()) and true or false
 	db.activeTab = "history"
 	db.collapsed = false
 	db.shown = true
@@ -98,7 +106,7 @@ local function OpenHistoryTab()
 		db.docked = false
 	end
 	if NS.UpdateDockLayout then NS:UpdateDockLayout() end
-	if NS.RefreshUI then NS:RefreshUI() end
+	if wasShown and NS.RefreshUI then NS:RefreshUI() end
 end
 
 local function EnsureEmbedWidgets(host, ref)
@@ -124,13 +132,18 @@ local function EnsureEmbedWidgets(host, ref)
 		leftTopTrim:SetHeight(2)
 		UI.ApplyGradient(leftTopTrim, "HORIZONTAL", ac[1], ac[2], ac[3], 0.85, 0.96, 0.78, 0.28, 0.85)
 
-		local lDot = left:CreateTexture(nil, "OVERLAY")
+		local lDotBg = left:CreateTexture(nil, "OVERLAY", nil, 1)
+		lDotBg:SetSize(8, 8)
+		lDotBg:SetPoint("TOPLEFT", 7, -5)
+		UI.SetSolidColor(lDotBg, 0, 0, 0, 0.78)
+
+		local lDot = left:CreateTexture(nil, "OVERLAY", nil, 2)
 		lDot:SetSize(6, 6)
-		lDot:SetPoint("TOPLEFT", 8, -6)
+		lDot:SetPoint("CENTER", lDotBg, "CENTER", 0, 0)
 		UI.SetSolidColor(lDot, ac[1], ac[2], ac[3], 1)
 
 		local lTitle = UI.MakeText(left, "GameFontHighlightSmall", "LEFT")
-		lTitle:SetPoint("LEFT", lDot, "RIGHT", 5, 0)
+		lTitle:SetPoint("LEFT", lDotBg, "RIGHT", 4, 0)
 		lTitle:SetText("|cff" .. theme.classHex .. "Warlord|r|cffffcc33Rank|r |cff55ccffForever|r")
 
 		local lCompactBtn = UI.MakeFlatButton(left, 62, 15, L.PANEL_OPEN, theme, true)
@@ -213,8 +226,11 @@ local function EnsureEmbedWidgets(host, ref)
 		wBtn:SetScript("OnEnter", function(b) if UI.ShowWeeklyTooltip then UI.ShowWeeklyTooltip(b) end end)
 		wBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 		wBtn:SetScript("OnClick", function()
-			if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
-			if NS.RefreshUI then NS:RefreshUI() end
+			if NS.ScanWeeklyPvPQuests then
+				NS:ScanWeeklyPvPQuests()
+			elseif NS.RefreshUI then
+				NS:RefreshUI()
+			end
 		end)
 		if UI.AttachHoverHighlight then UI.AttachHoverHighlight(wBtn, 1.0, 0.88, 0.38, 0.14) end
 
@@ -314,19 +330,30 @@ local function EnsureEmbedWidgets(host, ref)
 
 		local modeBtn = UI.MakeFlatButton(right, 48, 18, L.MODE_NORMAL_SHORT, theme)
 		modeBtn:SetPoint("BOTTOMLEFT", 7, 6)
-		modeBtn:SetScript("OnClick", function()
-			local db = NS:EnsureDB()
-			db.autoMode = false
-			db.bonusMode = not db.bonusMode
-			if NS.RefreshUI then NS:RefreshUI() end
+		modeBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+		modeBtn:SetScript("OnClick", function(_, mouseBtn)
+			if mouseBtn == "RightButton" then
+				NS:RestoreAutoMode()
+				NS.Print(NS.L.AUTO_OK)
+			else
+				local db = NS:EnsureDB()
+				db.autoMode = false
+				db.bonusMode = not db.bonusMode
+				if NS.RefreshUI then NS:RefreshUI() end
+			end
 		end)
 		modeBtn:SetScript("OnEnter", function(btn)
 			if not GameTooltip then return end
 			local db = NS:EnsureDB()
 			local Lc = NS.L
 			GameTooltip:SetOwner(btn, "ANCHOR_TOP")
+			GameTooltip:ClearLines()
 			GameTooltip:SetText(Lc.TT_CUR_MODE .. " " .. (db.bonusMode and Lc.MODE_BONUS or Lc.MODE_NORMAL))
-			GameTooltip:AddLine(Lc.TT_MODE_TOGGLE, 0.85, 0.85, 0.85)
+			local bonusBG = NS.GetActiveBonusBGName and NS:GetActiveBonusBGName() or nil
+			if bonusBG and bonusBG ~= "" then
+				GameTooltip:AddDoubleLine(Lc.TT_BONUS_BG_LABEL, bonusBG, 0.8, 0.8, 0.8, 1.0, 0.84, 0.28)
+			end
+			GameTooltip:AddLine(Lc.TT_MODE_CLICK or Lc.TT_MODE_TOGGLE, 0.55, 0.85, 1.0, true)
 			GameTooltip:Show()
 		end)
 		modeBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -481,7 +508,7 @@ function NS:UpdatePvPEmbedStatus()
 	emb.rSession:SetText(string.format("%d%s-%d%s (%s)", ses.wins or 0, L.W_SHORT, ses.losses or 0, L.L_SHORT, ptsText))
 end
 
-function NS:RefreshPvPEmbed()
+function NS:RefreshPvPEmbed(precomputedStats)
 	local db = self:EnsureDB()
 	local L = self.L
 	local host, ref = ResolveEmbedFrames()
@@ -505,9 +532,8 @@ function NS:RefreshPvPEmbed()
 	end
 
 	EnsureEmbedWidgets(host, ref)
-	RaiseEmbedLevels(host, ref)
 	local UI = NS.UI
-	local st = self:ComputeStats()
+	local st = precomputedStats or self:ComputeStats()
 	local theme = self:GetTheme()
 	local w = st.weekly
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.8.3
+- **UI & Embed Refresh Deduplication + Animation/Texture Caching (`UI.lua`, `EmbedPvP.lua`):**
+  - Passed precomputed stats from `RefreshUI()` directly into `RefreshPvPEmbed(st)` and eliminated redundant `RefreshUI()` / `RefreshPvPEmbed()` / `RaiseEmbedLevels()` chains in `UpdateDockLayout()`, `HookWatchTarget()`, `ToggleDashboard()`, `OpenHistoryTab()`, and weekly quest click handlers.
+  - Added smart state caches for progress bar spark & quest-preview coordinates (`_sparkX`, `_qpX1`, `_qpW`), crest textures (`lastCrestRank`), minimap icon/angle (`lastMinimapRank`, `lastMinimapAngle`), embed frame levels (`lastEmbedBaseLvl`), and minimap badge pulse speed (`lastMinimapPulseSpeed`) so animations no longer stutter or re-anchor unnecessarily.
+- **Visual Consistency & Quick Auto Mode in PvP Embed (`UI.lua`, `EmbedPvP.lua`):**
+  - Added Right-click support (`RestoreAutoMode`) and active `Bonus BG:` info to the integrated PvP window's `Norm/Bono` quick button.
+  - Added dark high-contrast halo backings to the Overview Career HK strip dot (`hkStripDotBg`) and EmbedPvP title dot (`lDotBg`), highlighted positive session points in gold on the Overview status pill, showed active `Bonus BG:` in both the main & minimap tooltips, and cleaned `(0)` formatting in Settings when manual quest bonus is `0`.
+
 ## v4.8.2
 - **Split Bonus BG Reward Auto-Detection (`Core.lua`, `Scanner.lua`):**
   - Added native recognition and automatic combining for WoW Forever's split Bonus BG chat/server payouts: base `+100` + `+50` on Bonus Win (`+150p`), and base `+25` + `+10` on Bonus Loss (`+35p`), regardless of arrival order (before or after `RecordMatch`).

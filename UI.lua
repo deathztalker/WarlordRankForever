@@ -23,6 +23,10 @@ local lastAnyPvPShown = false
 local lastStatusState = nil
 local lastActiveTab = nil
 local lastShownRank = nil
+local lastCrestRank = nil
+local lastMinimapRank = nil
+local lastMinimapAngle = nil
+local lastMinimapPulseSpeed = nil
 local pvpToggleBtn = nil
 local minimapBtn = nil
 local historyScroll = 0
@@ -285,10 +289,15 @@ local function UpdateBarSpark(widget)
 	local rawW = widget.bar:GetWidth()
 	local bw = (rawW and rawW > 10) and rawW or (widget.fixedWidth or 350)
 	if frac > 0.015 and frac < 0.99 and bw > 10 then
-		widget.spark:ClearAllPoints()
-		widget.spark:SetPoint("CENTER", widget.bar, "LEFT", math.floor(bw * frac + 0.5), 0)
+		local targetX = math.floor(bw * frac + 0.5)
+		if widget._sparkX ~= targetX then
+			widget._sparkX = targetX
+			widget.spark:ClearAllPoints()
+			widget.spark:SetPoint("CENTER", widget.bar, "LEFT", targetX, 0)
+		end
 		widget.spark:Show()
 	else
+		widget._sparkX = nil
 		widget.spark:Hide()
 	end
 end
@@ -302,6 +311,8 @@ local function UpdateBarQuestPreview(widget)
 		if widget.questPreviewPulse and widget.questPreviewPulse.IsPlaying and widget.questPreviewPulse:IsPlaying() then
 			widget.questPreviewPulse:Stop()
 		end
+		widget._qpX1 = nil
+		widget._qpW = nil
 		widget.questPreview:Hide()
 		return
 	end
@@ -312,10 +323,14 @@ local function UpdateBarQuestPreview(widget)
 	local x1 = math.floor(bw * startFrac + 0.5)
 	local segW = math.max(2, math.floor(bw * (endFrac - startFrac) + 0.5))
 	if x1 + segW > bw then segW = math.max(1, bw - x1) end
-	widget.questPreview:ClearAllPoints()
-	widget.questPreview:SetPoint("TOPLEFT", widget.bar, "TOPLEFT", x1, -1)
-	widget.questPreview:SetPoint("BOTTOMLEFT", widget.bar, "BOTTOMLEFT", x1, 1)
-	widget.questPreview:SetWidth(segW)
+	if widget._qpX1 ~= x1 or widget._qpW ~= segW then
+		widget._qpX1 = x1
+		widget._qpW = segW
+		widget.questPreview:ClearAllPoints()
+		widget.questPreview:SetPoint("TOPLEFT", widget.bar, "TOPLEFT", x1, -1)
+		widget.questPreview:SetPoint("BOTTOMLEFT", widget.bar, "BOTTOMLEFT", x1, 1)
+		widget.questPreview:SetWidth(segW)
+	end
 	widget.questPreview:Show()
 	if widget.questPreviewPulse and not (widget.questPreviewPulse.IsPlaying and widget.questPreviewPulse:IsPlaying()) then
 		widget.questPreviewPulse:Play()
@@ -719,12 +734,10 @@ local function HookWatchTarget(c)
 	hookedPvPFrames[c] = true
 	c:HookScript("OnShow", function()
 		NS:UpdateDockLayout()
-		if NS.RefreshPvPEmbed then NS:RefreshPvPEmbed() end
 		if NS.ScheduleScan then NS:ScheduleScan(0.15, true) end
 	end)
 	c:HookScript("OnHide", function()
 		NS:UpdateDockLayout()
-		if NS.RefreshPvPEmbed then NS:RefreshPvPEmbed() end
 	end)
 end
 
@@ -748,6 +761,7 @@ end
 function NS:UpdateDockLayout()
 	if not self.frame then return end
 	local db = self:EnsureDB()
+	local didRefresh = false
 	WatchPvPFrames()
 	EnsurePvPToggleButton(self:GetTheme())
 
@@ -780,6 +794,7 @@ function NS:UpdateDockLayout()
 			if not self.frame:IsShown() then
 				self.frame:Show()
 				self:RefreshUI()
+				didRefresh = true
 				if self.ScheduleScan then self:ScheduleScan(0.20, true) end
 			end
 		else
@@ -799,12 +814,13 @@ function NS:UpdateDockLayout()
 		if shownOpt and not self.frame:IsShown() then
 			self.frame:Show()
 			self:RefreshUI()
+			didRefresh = true
 		elseif not shownOpt and self.frame:IsShown() then
 			self.frame:Hide()
 		end
 	end
 
-	if self.RefreshPvPEmbed then
+	if not didRefresh and self.RefreshPvPEmbed then
 		self:RefreshPvPEmbed()
 	end
 	lastHostShown = SafeShown(ResolveToggleHost())
@@ -877,7 +893,9 @@ function NS:UpdateLiveStatusLine()
 	elseif streak <= -2 then
 		ui.sessionText:SetText(string.format("%d%s-%d%s |cffff6655(%d%s)|r", ses.wins or 0, L.W_SHORT, ses.losses or 0, L.L_SHORT, math.abs(streak), L.L_SHORT))
 	else
-		ui.sessionText:SetText(string.format("%d%s-%d%s (+%d%s)", ses.wins or 0, L.W_SHORT, ses.losses or 0, L.L_SHORT, ses.pts or 0, L.PTS_SHORT or "p"))
+		local ptsVal = ses.pts or 0
+		local ptsText = (ptsVal > 0) and string.format("|cffffcc33+%d%s|r", ptsVal, L.PTS_SHORT or "p") or string.format("+%d%s", ptsVal, L.PTS_SHORT or "p")
+		ui.sessionText:SetText(string.format("%d%s-%d%s (%s)", ses.wins or 0, L.W_SHORT, ses.losses or 0, L.L_SHORT, ptsText))
 	end
 end
 
@@ -1232,8 +1250,11 @@ local function BuildOverviewTab(parent, theme, db)
 	weeklyCard:SetScript("OnEnter", function(c) ShowWeeklyTooltip(c) end)
 	weeklyCard:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	weeklyCard:SetScript("OnMouseUp", function()
-		if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
-		if NS.RefreshUI then NS:RefreshUI() end
+		if NS.ScanWeeklyPvPQuests then
+			NS:ScanWeeklyPvPQuests()
+		elseif NS.RefreshUI then
+			NS:RefreshUI()
+		end
 		local w = NS:GetWeeklySummary()
 		NS.Print(string.format(NS.L.WEEKLY_PRINT_FMT,
 			w.completed, w.target, w.ready, w.inProgress, w.unpicked))
@@ -1303,9 +1324,14 @@ local function BuildOverviewTab(parent, theme, db)
 	end)
 	AttachHoverHighlight(hkStrip, 1.0, 0.86, 0.34, 0.09)
 
-	local hkStripDot = hkStrip:CreateTexture(nil, "OVERLAY")
+	local hkStripDotBg = hkStrip:CreateTexture(nil, "OVERLAY", nil, 1)
+	hkStripDotBg:SetSize(8, 8)
+	hkStripDotBg:SetPoint("LEFT", 6, 0)
+	SetSolidColor(hkStripDotBg, 0, 0, 0, 0.78)
+
+	local hkStripDot = hkStrip:CreateTexture(nil, "OVERLAY", nil, 2)
 	hkStripDot:SetSize(6, 6)
-	hkStripDot:SetPoint("LEFT", 7, 0)
+	hkStripDot:SetPoint("CENTER", hkStripDotBg, "CENTER", 0, 0)
 	SetSolidColor(hkStripDot, 0.96, 0.78, 0.28, 1)
 
 	local hkStripRight = MakeText(hkStrip, "GameFontHighlightSmall", "RIGHT")
@@ -1314,7 +1340,7 @@ local function BuildOverviewTab(parent, theme, db)
 	hkStripRight:SetTextColor(1.0, 0.86, 0.34)
 
 	local hkStripLeft = MakeText(hkStrip, "GameFontHighlightSmall", "LEFT")
-	hkStripLeft:SetPoint("LEFT", hkStripDot, "RIGHT", 6, 0)
+	hkStripLeft:SetPoint("LEFT", hkStripDotBg, "RIGHT", 5, 0)
 	hkStripLeft:SetPoint("RIGHT", hkStripRight, "LEFT", -6, 0)
 	hkStripLeft:SetTextColor(0.92, 0.94, 0.98)
 
@@ -2358,17 +2384,20 @@ function NS:RefreshUI()
 	end
 	lastShownRank = curRankNum
 
-	local rankIcon = self:GetRankIconPath(db.rankNumber)
-	local validRankIcon = rankIcon and (type(_G.GetFileIDFromPath) ~= "function" or _G.GetFileIDFromPath(rankIcon))
-	if validRankIcon then
-		ui.crestTex:SetTexture(rankIcon)
-		if not ui.crestTex:GetTexture() then
-			ui.crestTex:SetTexture(NS.BRAND_ICON or theme.crestFallback)
+	if lastCrestRank ~= curRankNum then
+		lastCrestRank = curRankNum
+		local rankIcon = self:GetRankIconPath(db.rankNumber)
+		local validRankIcon = rankIcon and (type(_G.GetFileIDFromPath) ~= "function" or _G.GetFileIDFromPath(rankIcon))
+		if validRankIcon then
+			ui.crestTex:SetTexture(rankIcon)
+			if not ui.crestTex:GetTexture() then
+				ui.crestTex:SetTexture(NS.BRAND_ICON or theme.crestFallback)
+				if not ui.crestTex:GetTexture() then ui.crestTex:SetTexture(theme.crestFallback) end
+			end
+		else
+			ui.crestTex:SetTexture(NS.BRAND_ICON or theme.crest)
 			if not ui.crestTex:GetTexture() then ui.crestTex:SetTexture(theme.crestFallback) end
 		end
-	else
-		ui.crestTex:SetTexture(NS.BRAND_ICON or theme.crest)
-		if not ui.crestTex:GetTexture() then ui.crestTex:SetTexture(theme.crestFallback) end
 	end
 
 	local isFullyAuto = st.isAllRealAuto and db.autoMode and db.autoQuests and (db.autoHours ~= false)
@@ -2591,7 +2620,7 @@ function NS:RefreshUI()
 		ui.qAutoBtn.text:SetText(db.autoQuests and L.QUESTS_AUTO or L.QUESTS_MAN)
 		ui.qAutoBtn.text:SetTextColor(db.autoQuests and 0.35 or 0.45, db.autoQuests and 0.90 or 0.82, db.autoQuests and 0.55 or 1.0)
 		ui.questVal:SetText(tostring(st.effectiveQuests))
-		ui.questSub:SetText(string.format("(-%d)", st.questBonus))
+		ui.questSub:SetText((st.questBonus or 0) > 0 and string.format("(-%d)", st.questBonus) or "(0)")
 
 		ui.stepWR.value:SetText(string.format("%.0f%%", st.wrPct))
 		StyleAutoPill(ui.stepWR.autoBtn, st.autoWR, st.hasRealWR)
@@ -2615,7 +2644,7 @@ function NS:RefreshUI()
 	EnsurePvPToggleButton(theme)
 	UpdatePvPToggleLabel()
 	if self.UpdateMinimapButton then self:UpdateMinimapButton() end
-	if self.RefreshPvPEmbed then self:RefreshPvPEmbed() end
+	if self.RefreshPvPEmbed then self:RefreshPvPEmbed(st) end
 end
 
 local function ShowTooltip(selfFrame)
@@ -2640,6 +2669,10 @@ local function ShowTooltip(selfFrame)
 	GameTooltip:AddDoubleLine(L.HK_LIFETIME, string.format("%s (%s %s · %s %s)", NS.FormatNumber(st.hkLifetime), L.TODAY_SHORT, NS.FormatNumber(st.hkToday), L.WEEK_SHORT, NS.FormatNumber(st.hkWeek)), 0.8, 0.8, 0.8, 0.95, 0.85, 0.5)
 	GameTooltip:AddDoubleLine(L.QUESTS_LABEL, string.format("%d/%d (-%d %s)", w.completed, w.target, st.questBonus, L.PTS_UNIT or "pts"), 0.8, 0.8, 0.8, 1, 0.85, 0.3)
 	GameTooltip:AddDoubleLine(L.KPI_PACE .. ":", string.format("%.1fh/%s (%s) · %d", st.hoursPerDay, L.DAY_SHORT or "d", st.usingAutoHours and L.MEASURED_TAG or L.BASE_TAG, st.queueSamples or 0), 0.8, 0.8, 0.8, 0.4, 0.85, 1)
+	local bonusBG = NS.GetActiveBonusBGName and NS:GetActiveBonusBGName() or nil
+	if bonusBG and bonusBG ~= "" then
+		GameTooltip:AddDoubleLine(L.TT_BONUS_BG_LABEL, bonusBG, 0.8, 0.8, 0.8, 1.0, 0.84, 0.28)
+	end
 
 	local lState, lMap, lElapsed = "idle", "", 0
 	if NS.GetLivePrimaryStatus then
@@ -2763,6 +2796,10 @@ local function ShowMinimapTooltip(btn)
 		or (w.unpicked > 0 and string.format("|cffff9933%s (%d/%d)|r", L.EMB_WEEKLY_MISSING, w.completed, w.target))
 		or string.format("%d/%d (%s %s)", w.completed, w.target, L.RESET_SHORT, NS.FormatResetCountdown(w.secUntilReset))
 	GameTooltip:AddDoubleLine(L.WEEKLY_TT_STATE, wStr, 0.8, 0.8, 0.8, 1, 1, 1)
+	local bonusBG = NS.GetActiveBonusBGName and NS:GetActiveBonusBGName() or nil
+	if bonusBG and bonusBG ~= "" then
+		GameTooltip:AddDoubleLine(L.TT_BONUS_BG_LABEL, bonusBG, 0.8, 0.8, 0.8, 1.0, 0.84, 0.28)
+	end
 
 	GameTooltip:AddLine(" ")
 	GameTooltip:AddLine(L.TT_MM_LEFT, 0.55, 0.85, 1.0)
@@ -2800,11 +2837,16 @@ function NS:UpdateMinimapBadge()
 		minimapBtn.dotBg:SetShown(minimapBtn.dot:IsShown())
 	end
 	if minimapBtn.dotPulse then
+		local playing = minimapBtn.dotPulse.IsPlaying and minimapBtn.dotPulse:IsPlaying()
 		if pulseSpeed then
-			SetPulseSpeed(minimapBtn.dotPulse, pulseSpeed)
-			minimapBtn.dotPulse:Play()
+			if lastMinimapPulseSpeed ~= pulseSpeed or not playing then
+				lastMinimapPulseSpeed = pulseSpeed
+				SetPulseSpeed(minimapBtn.dotPulse, pulseSpeed)
+				if not playing then minimapBtn.dotPulse:Play() end
+			end
 		else
-			minimapBtn.dotPulse:Stop()
+			lastMinimapPulseSpeed = nil
+			if playing then minimapBtn.dotPulse:Stop() end
 			minimapBtn.dot:SetAlpha(1)
 		end
 	end
@@ -2818,13 +2860,21 @@ function NS:UpdateMinimapButton()
 		minimapBtn:Hide()
 		return
 	end
-	local rankIcon = self:GetRankIconPath(db.rankNumber)
-	local validRank = rankIcon and (type(_G.GetFileIDFromPath) ~= "function" or _G.GetFileIDFromPath(rankIcon))
-	minimapBtn.icon:SetTexture(validRank and rankIcon or (NS.BRAND_ICON or theme.crestFallback))
-	if not minimapBtn.icon:GetTexture() then
-		minimapBtn.icon:SetTexture(theme.crestFallback)
+	local curRank = tonumber(db.rankNumber) or 0
+	if lastMinimapRank ~= curRank then
+		lastMinimapRank = curRank
+		local rankIcon = self:GetRankIconPath(db.rankNumber)
+		local validRank = rankIcon and (type(_G.GetFileIDFromPath) ~= "function" or _G.GetFileIDFromPath(rankIcon))
+		minimapBtn.icon:SetTexture(validRank and rankIcon or (NS.BRAND_ICON or theme.crestFallback))
+		if not minimapBtn.icon:GetTexture() then
+			minimapBtn.icon:SetTexture(theme.crestFallback)
+		end
 	end
-	UpdateMinimapButtonPosition()
+	local curAngle = (db.minimap and db.minimap.angle) or 220
+	if lastMinimapAngle ~= curAngle or not minimapBtn:IsShown() then
+		lastMinimapAngle = curAngle
+		UpdateMinimapButtonPosition()
+	end
 	self:UpdateMinimapBadge()
 	minimapBtn:Show()
 end
@@ -2882,6 +2932,7 @@ local function CreateMinimapButton(theme)
 				local db = NS:EnsureDB()
 				db.minimap = db.minimap or { hide = false, angle = 220 }
 				db.minimap.angle = math.deg(math.atan2((cy / scale) - my, (cx / scale) - mx))
+				lastMinimapAngle = db.minimap.angle
 				UpdateMinimapButtonPosition()
 			end
 		end)
