@@ -41,6 +41,22 @@ local PVP_WATCH_NAMES = {
 local UI = {}
 NS.UI = UI
 
+if _G.StaticPopupDialogs and not _G.StaticPopupDialogs["WARLORDRANK_CONFIRM_CLEAR_HISTORY"] then
+	_G.StaticPopupDialogs["WARLORDRANK_CONFIRM_CLEAR_HISTORY"] = {
+		text = "%s",
+		button1 = _G.YES or "Yes",
+		button2 = _G.NO or "No",
+		OnAccept = function()
+			if NS.ClearHistory then NS:ClearHistory() end
+			if NS.L and NS.L.RESET_OK then NS.Print(NS.L.RESET_OK) end
+		end,
+		timeout = 0,
+		whileDead = true,
+		hideOnEscape = true,
+		preferredIndex = 3,
+	}
+end
+
 local function SafeShown(f)
 	if not f or (f.IsForbidden and f:IsForbidden()) or not f.IsShown then return false end
 	local ok, shown = pcall(f.IsShown, f)
@@ -1091,6 +1107,26 @@ local function MakeStatCell(parent, xOff, yOff, w, lblText, valColor)
 	return cell
 end
 
+local function ShowMatchTooltip(row)
+	if not GameTooltip or not row or not row._matchData then return end
+	local h = row._matchData
+	local L = NS.L
+	local theme = NS:GetTheme()
+	local isWin = h.win and true or false
+
+	GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+	GameTooltip:ClearLines()
+	local resTag = isWin and ("|cff44ee66" .. L.VICTORY .. "|r") or ("|cffff5555" .. L.DEFEAT .. "|r")
+	GameTooltip:AddLine((h.map or L.UNKNOWN_MAP) .. " — " .. resTag, theme.glow[1], theme.glow[2], theme.glow[3])
+	GameTooltip:AddDoubleLine(L.TT_MATCH_DATE, NS.FormatFullDateTime and NS.FormatFullDateTime(h.time) or "-", 0.8, 0.8, 0.8, 1, 1, 1)
+	local bonusTag = h.bonus and L.MODE_BONUS_SHORT or L.MODE_NORMAL_SHORT
+	GameTooltip:AddDoubleLine(L.TT_MATCH_REWARD, string.format("+%d %s (%s)", h.pts or 0, L.PTS_UNIT or "pts", bonusTag), 0.8, 0.8, 0.8, 1, 0.88, 0.40)
+	local qStr = ((tonumber(h.queueSec) or 0) >= 5) and NS.FormatMMSS(h.queueSec) or "-"
+	GameTooltip:AddDoubleLine(L.TT_MATCH_QUEUE, qStr, 0.8, 0.8, 0.8, 0.45, 0.88, 1.0)
+	GameTooltip:AddDoubleLine(L.TT_MATCH_DUR, NS.FormatMMSS(h.matchSec), 0.8, 0.8, 0.8, 0.92, 0.94, 0.98)
+	GameTooltip:Show()
+end
+
 local function BuildHistoryTab(parent, theme)
 	local L = NS.L
 	local bd, gl = theme.border, theme.glow
@@ -1108,7 +1144,7 @@ local function BuildHistoryTab(parent, theme)
 	local colW = 162
 	ui.statHKLife = MakeStatCell(statsCard, 10,  -6,  colW, L.HK_LIFETIME, { 1.0, 0.86, 0.30 })
 	ui.statHKDay  = MakeStatCell(statsCard, 182, -6,  colW, L.TODAY_SHORT .. " / " .. L.YESTERDAY_SHORT .. ":", { 0.45, 0.90, 1.0 })
-	ui.statHKWk   = MakeStatCell(statsCard, 10,  -25, colW, L.WEEK_SHORT .. " / " .. L.HK_LAST_WEEK, { 0.45, 0.92, 0.58 })
+	ui.statHKWk   = MakeStatCell(statsCard, 10,  -25, colW, L.WEEK_SHORT .. " / " .. L.LAST_WEEK_SHORT .. ":", { 0.45, 0.92, 0.58 })
 	ui.statMaxR   = MakeStatCell(statsCard, 182, -25, colW, L.HIGHEST_RANK, { 0.98, 0.82, 0.28 })
 	ui.statBGs    = MakeStatCell(statsCard, 10,  -44, colW, L.CAREER_BGS, { 0.95, 0.96, 0.98 })
 	ui.statTime   = MakeStatCell(statsCard, 182, -44, colW, L.CAREER_PLAYTIME, { 0.75, 0.86, 1.0 })
@@ -1129,11 +1165,11 @@ local function BuildHistoryTab(parent, theme)
 
 		local name = MakeText(row, "GameFontHighlightSmall", "LEFT")
 		name:SetPoint("LEFT", 7, 0)
-		name:SetWidth(122)
+		name:SetWidth(114)
 
 		local bar = CreateFrame("StatusBar", nil, row)
-		bar:SetPoint("LEFT", name, "RIGHT", 6, 0)
-		bar:SetSize(98, 7)
+		bar:SetPoint("LEFT", name, "RIGHT", 5, 0)
+		bar:SetSize(72, 7)
 		bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
 		bar:SetMinMaxValues(0, 100)
 		bar:SetValue(0)
@@ -1143,7 +1179,7 @@ local function BuildHistoryTab(parent, theme)
 
 		local stat = MakeText(row, "GameFontHighlightSmall", "RIGHT")
 		stat:SetPoint("RIGHT", -7, 0)
-		stat:SetPoint("LEFT", bar, "RIGHT", 6, 0)
+		stat:SetPoint("LEFT", bar, "RIGHT", 5, 0)
 
 		row.name = name
 		row.bar = bar
@@ -1164,15 +1200,18 @@ local function BuildHistoryTab(parent, theme)
 		row:SetPoint("TOPLEFT", 12, -174 - (i - 1) * 20)
 		row:SetPoint("TOPRIGHT", -12, -174 - (i - 1) * 20)
 		row:SetHeight(18)
+		row:EnableMouse(true)
 		ApplyCardBackdrop(row, { 0.07, 0.075, 0.105, 0.90 }, { 0.04, 0.04, 0.065, 0.92 }, bd, 0.45)
+		row:SetScript("OnEnter", function(r) ShowMatchTooltip(r) end)
+		row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
 		local res = MakeText(row, "GameFontHighlightSmall", "LEFT")
 		res:SetPoint("LEFT", 7, 0)
-		res:SetWidth(40)
+		res:SetWidth(34)
 
 		local map = MakeText(row, "GameFontHighlightSmall", "LEFT")
 		map:SetPoint("LEFT", res, "RIGHT", 4, 0)
-		map:SetWidth(144)
+		map:SetWidth(134)
 
 		local info = MakeText(row, "GameFontHighlightSmall", "RIGHT")
 		info:SetPoint("RIGHT", -7, 0)
@@ -1195,7 +1234,7 @@ local function BuildHistoryTab(parent, theme)
 	emptyText:Hide()
 	ui.historyEmpty = emptyText
 
-	local shareBtn = MakeFlatButton(parent, 172, 22, L.SHARE_BTN, theme, true)
+	local shareBtn = MakeFlatButton(parent, 114, 22, L.SHARE_BTN, theme, true)
 	shareBtn:SetPoint("BOTTOMLEFT", 12, 8)
 	shareBtn.text:SetTextColor(1.0, 0.86, 0.34)
 	shareBtn:SetScript("OnClick", function()
@@ -1218,14 +1257,45 @@ local function BuildHistoryTab(parent, theme)
 	shareBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	ui.shareBtn = shareBtn
 
-	local clearSesBtn = MakeFlatButton(parent, 172, 22, L.CLEAR_SES_BTN, theme)
-	clearSesBtn:SetPoint("BOTTOMRIGHT", -12, 8)
+	local clearSesBtn = MakeFlatButton(parent, 114, 22, L.CLEAR_SES_BTN, theme)
+	clearSesBtn:SetPoint("LEFT", shareBtn, "RIGHT", 4, 0)
 	clearSesBtn:SetScript("OnClick", function()
 		NS.session = { wins = 0, losses = 0, pts = 0, playSec = 0, streak = 0 }
 		NS:RefreshUI()
 		NS.Print(NS.L.SESSION_CLEARED)
 	end)
+	clearSesBtn:SetScript("OnEnter", function(btn)
+		if not GameTooltip then return end
+		local Lc = NS.L
+		GameTooltip:SetOwner(btn, "ANCHOR_TOP")
+		GameTooltip:SetText(Lc.TT_CLEAR_SES_TITLE)
+		GameTooltip:AddLine(Lc.TT_CLEAR_SES_DESC, 0.85, 0.85, 0.85, true)
+		GameTooltip:Show()
+	end)
+	clearSesBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	ui.clearSesBtn = clearSesBtn
+
+	local clearHistBtn = MakeFlatButton(parent, 116, 22, L.CLEAR_HIST_BTN, theme)
+	clearHistBtn:SetPoint("LEFT", clearSesBtn, "RIGHT", 4, 0)
+	clearHistBtn.text:SetTextColor(1.0, 0.56, 0.45)
+	clearHistBtn:SetScript("OnClick", function()
+		if type(_G.StaticPopup_Show) == "function" then
+			_G.StaticPopup_Show("WARLORDRANK_CONFIRM_CLEAR_HISTORY", NS.L.CLEAR_HIST_CONFIRM)
+		else
+			NS:ClearHistory()
+			NS.Print(NS.L.RESET_OK)
+		end
+	end)
+	clearHistBtn:SetScript("OnEnter", function(btn)
+		if not GameTooltip then return end
+		local Lc = NS.L
+		GameTooltip:SetOwner(btn, "ANCHOR_TOP")
+		GameTooltip:SetText(Lc.TT_CLEAR_HIST_TITLE)
+		GameTooltip:AddLine(Lc.TT_CLEAR_HIST_DESC, 0.85, 0.85, 0.85, true)
+		GameTooltip:Show()
+	end)
+	clearHistBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	ui.clearHistBtn = clearHistBtn
 end
 
 local function BuildSettingsTab(parent, theme, db)
@@ -1465,11 +1535,19 @@ local function RefreshHistoryTab(st, db)
 		local idx = totalH - i + 1
 		local h = idx >= 1 and history[idx] or nil
 		if row and h then
+			row._matchData = h
 			row.res:SetText(h.win and ("|cff44ee66" .. L.WIN_TAG .. "|r") or ("|cffff5555" .. L.LOSS_TAG .. "|r"))
 			row.map:SetText(h.map or L.UNKNOWN_MAP)
-			row.info:SetText(string.format("+%d%s · %s · %s", h.pts or 0, L.PTS_SHORT or "p", NS.FormatMMSS(h.queueSec), NS.FormatMMSS(h.matchSec)))
+			local dateStr = NS.FormatShortDate and NS.FormatShortDate(h.time) or ""
+			local durStr = NS.FormatMMSS(h.matchSec)
+			if dateStr ~= "" then
+				row.info:SetText(string.format("+%d%s · %s · %s", h.pts or 0, L.PTS_SHORT or "p", durStr, dateStr))
+			else
+				row.info:SetText(string.format("+%d%s · %s", h.pts or 0, L.PTS_SHORT or "p", durStr))
+			end
 			row:Show()
 		elseif row then
+			row._matchData = nil
 			row:Hide()
 		end
 	end
@@ -1497,7 +1575,7 @@ function NS:ApplyLocalizedLabels()
 
 	if ui.statHKLife then ui.statHKLife.label:SetText(L.HK_LIFETIME) end
 	if ui.statHKDay  then ui.statHKDay.label:SetText(L.TODAY_SHORT .. " / " .. L.YESTERDAY_SHORT .. ":") end
-	if ui.statHKWk   then ui.statHKWk.label:SetText(L.WEEK_SHORT .. " / " .. L.HK_LAST_WEEK) end
+	if ui.statHKWk   then ui.statHKWk.label:SetText(L.WEEK_SHORT .. " / " .. L.LAST_WEEK_SHORT .. ":") end
 	if ui.statMaxR   then ui.statMaxR.label:SetText(L.HIGHEST_RANK) end
 	if ui.statBGs    then ui.statBGs.label:SetText(L.CAREER_BGS) end
 	if ui.statTime   then ui.statTime.label:SetText(L.CAREER_PLAYTIME) end
@@ -1507,6 +1585,7 @@ function NS:ApplyLocalizedLabels()
 	if ui.historyEmpty then ui.historyEmpty:SetText(L.NO_HISTORY) end
 	if ui.shareBtn     then ui.shareBtn.text:SetText(L.SHARE_BTN) end
 	if ui.clearSesBtn  then ui.clearSesBtn.text:SetText(L.CLEAR_SES_BTN) end
+	if ui.clearHistBtn then ui.clearHistBtn.text:SetText(L.CLEAR_HIST_BTN) end
 
 	if ui.questLbl      then ui.questLbl:SetText(L.QUESTS_LABEL) end
 	if ui.stepWR        then ui.stepWR.label:SetText(L.WINRATE .. " (%):") end
@@ -2183,7 +2262,7 @@ function NS:InitUI()
 
 	local autoBadge = MakeText(f, "GameFontHighlightSmall", "RIGHT")
 	autoBadge:SetPoint("RIGHT", scanBtn, "LEFT", -5, 8)
-	autoBadge:SetWidth(46)
+	autoBadge:SetWidth(58)
 	autoBadge:SetText(L.BADGE_AUTO)
 
 	local title = MakeText(f, "GameFontNormal", "LEFT")

@@ -10,6 +10,7 @@ local uiTickAccum = 0
 local recalcAccum = 0
 
 local queues = {}
+local pendingQueueByMap = {}
 local lastRecordedMatchAt = 0
 local lastRecordedMatchMap = nil
 
@@ -114,6 +115,14 @@ local function FinishActiveMatch(qState, winner, now)
 	local mapName = qState.mapName or NS.L.UNKNOWN_MAP
 	local matchSec = (qState.matchStart and now >= qState.matchStart) and (now - qState.matchStart) or 0
 	local queueSec = qState.queueSec or 0
+	if queueSec < 5 and mapName and pendingQueueByMap[mapName] then
+		local cached = pendingQueueByMap[mapName]
+		if (now - (cached.at or 0)) <= 1800 and (cached.sec or 0) >= 5 then
+			queueSec = cached.sec
+			qState.queueSec = queueSec
+		end
+		pendingQueueByMap[mapName] = nil
+	end
 
 	if IsAlteracValley(mapName) then
 		local db = NS:EnsureDB()
@@ -209,6 +218,12 @@ function NS:ProcessBattlefieldState(eventName, eventWinner)
 				anyChanged = true
 				self:Debug(string.format("[%s] Cola #%d iniciada: %s (%s)", tostring(eventName), i, tostring(q.mapName or "?"), NS.FormatMMSS(waited)))
 			end
+			if q.mapName and q.queueStart then
+				local curWait = math.max(q.queueSec or 0, SafeTimeWaitedSec(i), now - q.queueStart)
+				if curWait >= 5 then
+					pendingQueueByMap[q.mapName] = { sec = curWait, at = now }
+				end
+			end
 		elseif status == "confirm" then
 			if prev ~= "confirm" then
 				local waited = SafeTimeWaitedSec(i)
@@ -218,6 +233,9 @@ function NS:ProcessBattlefieldState(eventName, eventWinner)
 					q.queueSec = math.max(0, now - q.queueStart)
 				end
 				q.confirmAt = now
+				if q.mapName and (q.queueSec or 0) >= 5 then
+					pendingQueueByMap[q.mapName] = { sec = q.queueSec, at = now }
+				end
 				if not q.queueSampled and (q.queueSec or 0) > 0 then
 					q.queueSampled = true
 					self:AddQueueSample(q.queueSec, q.mapName)
@@ -230,6 +248,14 @@ function NS:ProcessBattlefieldState(eventName, eventWinner)
 			if prev ~= "active" then
 				if q.queueStart and (not q.queueSec or q.queueSec <= 0) then
 					q.queueSec = math.max(0, (q.confirmAt or now) - q.queueStart)
+				end
+				if (q.queueSec or 0) < 5 and q.mapName and pendingQueueByMap[q.mapName] then
+					local cached = pendingQueueByMap[q.mapName]
+					if (now - (cached.at or 0)) <= 300 and (cached.sec or 0) >= 5 then
+						q.queueSec = cached.sec
+						q.queueSampled = true
+					end
+					pendingQueueByMap[q.mapName] = nil
 				end
 				if not q.queueSampled and (q.queueSec or 0) > 0 then
 					q.queueSampled = true

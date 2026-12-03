@@ -1,5 +1,15 @@
 # Changelog
 
+## v4.4.3
+- **Clear Match History Button, Match Dates & Hover Tooltips (`UI.lua`, `Core.lua`, `Locale.lua`):**
+  - Added a dedicated **Clear History** button (with safe confirmation dialog) alongside **Share** and **Reset Session** in the History tab, backed by `NS:ClearHistory()` (`/wr reset`) so you can clear match history, queue samples, and PvP playtime without touching your Rank, Rank Points, HKs, or Weekly Quests.
+  - Added compact date/time display on every row in **Recent Matches** (`HH:MM` for today, `DD/MM` for earlier days) plus an interactive hover tooltip showing full date/time, reward mode (`Bonus`/`Norm`), real queue wait time, and match duration.
+- **Preserved Real Queue Wait Times Across Multi-BG Slot Shifts (`BattlegroundTracker.lua`):**
+  - Cached active queue wait durations by map name (`pendingQueueByMap`) so entering a BG while queued for multiple BGs preserves the true queue wait time instead of falling back to `00:00`.
+- **Fixed `Today` HK Over-Counting & UI Label Truncations (`Scanner.lua`, `UI.lua`, `Locale.lua`):**
+  - Updated `SyncCharacterPvPStats()` to trust Blizzard's live `GetPVPSessionStats()` directly for `Today` HKs and re-anchor `hkDayStartLifetime` automatically, preventing yesterday's kills from adding into `Today` while keeping `Yesterday`, `This Week`, and `Last Week` exact.
+  - Widened header mode badge (`MANU...` -> `MANUAL`), shortened the weekly HK row label (`Wk / Prev:` / `Sem / Ant:`), and widened map stats columns so map durations (`22:07`) never clip.
+
 ## v4.4.2
 - **Fixed Phantom BG Wins & Corrupted Match History (`BattlegroundTracker.lua`, `Core.lua`):**
   - Fixed a critical bug where `SafeBattlefieldWinner()` queried `C_PvP.GetActiveMatchWinner()` while a battleground was still in progress (without checking `C_PvP.IsMatchComplete()`), causing Horde matches to record instant phantom victories (`00:00–00:10`) upon zoning in and ignore real defeats.

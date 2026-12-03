@@ -492,10 +492,12 @@ function NS:SyncCharacterPvPStats()
 	end
 
 	local apiToday, apiYesterday, apiWeek, apiLastWeek = 0, 0, 0, 0
+	local hasApiToday = false
 	if type(GetPVPSessionStats) == "function" then
 		local okS, hk = pcall(GetPVPSessionStats)
 		if okS and self.IsPlain(hk) and type(hk) == "number" and hk >= 0 then
 			apiToday = hk
+			hasApiToday = true
 		end
 	end
 	if type(GetPVPYesterdayStats) == "function" then
@@ -552,16 +554,26 @@ function NS:SyncCharacterPvPStats()
 		end
 	end
 
-	if hkLife > 0 and (type(db.hkDayStartLifetime) ~= "number" or db.hkDayStartLifetime < 0 or db.hkDayStartLifetime > hkLife) then
+	if hasApiToday and (db.hkToday or 0) > 0 and apiToday < (db.hkToday or 0) then
+		db.hkYesterdayTracked = math.max(apiYesterday, tonumber(db.hkYesterdayTracked) or 0, db.hkToday or 0)
+		db.hkDayStartLifetime = math.max(0, hkLife - apiToday)
+	elseif hasApiToday and hkLife >= apiToday then
+		db.hkDayStartLifetime = math.max(0, hkLife - apiToday)
+	elseif hkLife > 0 and (type(db.hkDayStartLifetime) ~= "number" or db.hkDayStartLifetime < 0 or db.hkDayStartLifetime > hkLife) then
 		db.hkDayStartLifetime = math.max(0, hkLife - apiToday)
 	end
 	if hkLife > 0 and (type(db.hkWeekStartLifetime) ~= "number" or db.hkWeekStartLifetime < 0 or db.hkWeekStartLifetime > hkLife) then
 		db.hkWeekStartLifetime = math.max(0, hkLife - apiToday)
 	end
 
-	local trackedToday = (type(db.hkDayStartLifetime) == "number" and hkLife >= db.hkDayStartLifetime)
-		and (hkLife - db.hkDayStartLifetime) or 0
-	local newHkToday = math.max(apiToday, trackedToday)
+	local newHkToday
+	if hasApiToday then
+		newHkToday = apiToday
+	else
+		local trackedToday = (type(db.hkDayStartLifetime) == "number" and hkLife >= db.hkDayStartLifetime)
+			and (hkLife - db.hkDayStartLifetime) or 0
+		newHkToday = trackedToday
+	end
 	if db.hkToday ~= newHkToday then
 		db.hkToday = newHkToday
 		changed = true

@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "4.4.2"
+NS.VERSION = "4.4.3"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -230,6 +230,26 @@ function NS.FormatResetCountdown(sec)
 		return string.format("%d%s %dh", d, dUnit, h)
 	end
 	return string.format("%dh %dm", h, m)
+end
+
+function NS.FormatShortDate(ts)
+	ts = tonumber(ts)
+	if not ts or ts <= 0 or type(date) ~= "function" then return "" end
+	local okToday, todayKey = pcall(date, "%Y-%m-%d")
+	local okKey, tsKey = pcall(date, "%Y-%m-%d", ts)
+	if okToday and okKey and todayKey == tsKey then
+		local okHm, hm = pcall(date, "%H:%M", ts)
+		if okHm and type(hm) == "string" then return hm end
+	end
+	local okDm, dm = pcall(date, "%d/%m", ts)
+	return (okDm and type(dm) == "string") and dm or ""
+end
+
+function NS.FormatFullDateTime(ts)
+	ts = tonumber(ts)
+	if not ts or ts <= 0 or type(date) ~= "function" then return "-" end
+	local ok, s = pcall(date, "%d/%m/%Y %H:%M", ts)
+	return (ok and type(s) == "string") and s or "-"
 end
 
 function NS.FormatNumber(n)
@@ -1260,6 +1280,16 @@ function NS:RecordMatch(mapName, isWin, queueSec, matchSec, customTime)
 	return entry
 end
 
+function NS:ClearHistory()
+	local db = self:EnsureDB()
+	db.history = {}
+	db.queueSamples = {}
+	db.dailyPlaySec = {}
+	db.avIgnored = 0
+	self.session = { wins = 0, losses = 0, pts = 0, playSec = 0, streak = 0 }
+	if self.RefreshUI then self:RefreshUI() end
+end
+
 function NS:RestoreAutoMode()
 	local db = self:EnsureDB()
 	db.useRealStats = true
@@ -1576,12 +1606,7 @@ SlashCmdList["WARLORDRANK"] = function(msg)
 		db.debug = not db.debug
 		NS.Print(db.debug and L.DEBUG_ON or L.DEBUG_OFF)
 	elseif cmd == "reset" then
-		db.history = {}
-		db.queueSamples = {}
-		db.dailyPlaySec = {}
-		db.avIgnored = 0
-		NS.session = { wins = 0, losses = 0, pts = 0, playSec = 0, streak = 0 }
-		if NS.RefreshUI then NS:RefreshUI() end
+		NS:ClearHistory()
 		NS.Print(L.RESET_OK)
 	elseif cmd == "resetpos" then
 		db.pos = { point = "CENTER", relPoint = "CENTER", x = 0, y = 0 }
