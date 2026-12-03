@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "4.7.0"
+NS.VERSION = "4.7.1"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -249,6 +249,9 @@ function NS.FormatResetCountdown(sec)
 	if d > 0 then
 		local dUnit = (NS.L and NS.L.DAY_SHORT) or "d"
 		return string.format("%d%s %dh", d, dUnit, h)
+	end
+	if h == 0 then
+		return string.format("%dm", m)
 	end
 	return string.format("%dh %dm", h, m)
 end

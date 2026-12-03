@@ -95,9 +95,12 @@ local ACCENT_MAP = {
 	["\195\179"] = "o", ["\195\178"] = "o", ["\195\182"] = "o", ["\195\180"] = "o", ["\195\181"] = "o",
 	["\195\186"] = "u", ["\195\185"] = "u", ["\195\188"] = "u", ["\195\187"] = "u",
 	["\195\177"] = "n", ["\195\167"] = "c", ["\195\159"] = "ss",
-	["\195\129"] = "A", ["\195\137"] = "E", ["\195\141"] = "I",
-	["\195\147"] = "O", ["\195\154"] = "U", ["\195\145"] = "N",
-	["\195\131"] = "A", ["\195\149"] = "O", ["\195\135"] = "C",
+	["\195\128"] = "A", ["\195\129"] = "A", ["\195\130"] = "A", ["\195\131"] = "A", ["\195\132"] = "A",
+	["\195\136"] = "E", ["\195\137"] = "E", ["\195\138"] = "E",
+	["\195\141"] = "I", ["\195\142"] = "I",
+	["\195\147"] = "O", ["\195\148"] = "O", ["\195\149"] = "O", ["\195\150"] = "O",
+	["\195\153"] = "U", ["\195\154"] = "U", ["\195\155"] = "U", ["\195\156"] = "U",
+	["\195\145"] = "N", ["\195\135"] = "C",
 }
 
 local function FoldLatin(str)
@@ -1548,6 +1551,17 @@ local function ExtractFromStrings(db)
 					sPos, _, num2, name2 = string.find(foldedNorm, "[Rr][Aa][Nn][Gg]%s+(%d+)%s*[%-%:]%s*([^%|]+)")
 				end
 				if sPos then rNumStr, rName = num2, name2 end
+			end
+			if not rNumStr then
+				local ruNum, ruName = string.match(rawNorm, "Ранг%s+(%d+)%s*[%-%:%—]%s*([^%|]+)")
+				if ruNum and ruName then
+					rNumStr, rName = ruNum, ruName
+				else
+					local zhNum, zhName = string.match(rawNorm, "军阶%s*(%d+)%s*[%-%:：]%s*([^%|]+)")
+					if zhNum and zhName then
+						rNumStr, rName = zhNum, zhName
+					end
+				end
 			end
 			if rNumStr and rName then
 				local rNum = tonumber(rNumStr)

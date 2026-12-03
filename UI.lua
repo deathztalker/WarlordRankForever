@@ -345,6 +345,8 @@ UI.SetBarTarget = SetBarTarget
 
 local function SetBarFillGradient(widget, r, g, b)
 	if not widget or not widget.bar then return end
+	if widget._fillR == r and widget._fillG == g and widget._fillB == b then return end
+	widget._fillR, widget._fillG, widget._fillB = r, g, b
 	widget.bar:SetStatusBarColor(r, g, b, 1)
 	local tex = widget.bar:GetStatusBarTexture()
 	if tex and tex.SetGradient and type(_G.CreateColor) == "function" then
@@ -354,6 +356,30 @@ local function SetBarFillGradient(widget, r, g, b)
 	end
 end
 UI.SetBarFillGradient = SetBarFillGradient
+
+local function SetBarQuestPreview(widget, cur, bonus, maxV)
+	if not widget or not widget.questPreview or not widget.bar then return end
+	local safeMax = math.max(1, tonumber(maxV) or 1)
+	local c = NS.Clamp(tonumber(cur) or 0, 0, safeMax)
+	local b = math.max(0, tonumber(bonus) or 0)
+	if b <= 0 or c >= safeMax then
+		widget.questPreview:Hide()
+		return
+	end
+	local startFrac = c / safeMax
+	local endFrac = NS.Clamp((c + b) / safeMax, startFrac, 1)
+	local rawW = widget.bar:GetWidth()
+	local bw = (rawW and rawW > 10) and rawW or (widget.fixedWidth or 350)
+	local x1 = math.floor(bw * startFrac + 0.5)
+	local segW = math.max(2, math.floor(bw * (endFrac - startFrac) + 0.5))
+	if x1 + segW > bw then segW = math.max(1, bw - x1) end
+	widget.questPreview:ClearAllPoints()
+	widget.questPreview:SetPoint("TOPLEFT", widget.bar, "TOPLEFT", x1, -1)
+	widget.questPreview:SetPoint("BOTTOMLEFT", widget.bar, "BOTTOMLEFT", x1, 1)
+	widget.questPreview:SetWidth(segW)
+	widget.questPreview:Show()
+end
+UI.SetBarQuestPreview = SetBarQuestPreview
 
 local function MakeProgressBar(parent, yOff, titleText, fillR, fillG, fillB, theme, showTicks, compact)
 	local holder = CreateFrame("Frame", nil, parent)
@@ -390,6 +416,10 @@ local function MakeProgressBar(parent, yOff, titleText, fillR, fillG, fillB, the
 	gloss:SetPoint("TOPRIGHT", -1, -1)
 	gloss:SetHeight(compact and 3 or 4)
 	SetSolidColor(gloss, 1, 1, 1, 0.14)
+
+	local questPreview = bar:CreateTexture(nil, "ARTWORK", nil, 3)
+	SetSolidColor(questPreview, 1.0, 0.84, 0.22, 0.44)
+	questPreview:Hide()
 
 	local spark = bar:CreateTexture(nil, "OVERLAY")
 	spark:SetSize(compact and 12 or 16, math.floor(barH * 2.2))
@@ -432,6 +462,7 @@ local function MakeProgressBar(parent, yOff, titleText, fillR, fillG, fillB, the
 	holder.value = val
 	holder.bar = bar
 	holder.spark = spark
+	holder.questPreview = questPreview
 	holder.flashTex = flashTex
 	holder.flashAnim = flashAnim
 	holder.fixedWidth = compact and 260 or (WIN_W - 24)
@@ -2187,15 +2218,18 @@ function NS:RefreshUI()
 
 		for k, btn in pairs(ui.tabButtons) do
 			local active = (k == tab)
-			btn.ind:SetShown(active)
-			if active then
-				btn.text:SetTextColor(1, 0.88, 0.42)
-				ApplyGradient(btn._wrBg, "VERTICAL",
-					theme.header[1] * 1.15, theme.header[2] * 1.15, theme.header[3] * 1.15, 0.96,
-					theme.accent[1] * 0.25, theme.accent[2] * 0.25, theme.accent[3] * 0.25, 0.96)
-			else
-				btn.text:SetTextColor(0.68, 0.72, 0.78)
-				ApplyGradient(btn._wrBg, "VERTICAL", 0.04, 0.045, 0.07, 0.92, 0.07, 0.075, 0.11, 0.92)
+			if btn._tabActiveState ~= active then
+				btn._tabActiveState = active
+				btn.ind:SetShown(active)
+				if active then
+					btn.text:SetTextColor(1, 0.88, 0.42)
+					ApplyGradient(btn._wrBg, "VERTICAL",
+						theme.header[1] * 1.15, theme.header[2] * 1.15, theme.header[3] * 1.15, 0.96,
+						theme.accent[1] * 0.25, theme.accent[2] * 0.25, theme.accent[3] * 0.25, 0.96)
+				else
+					btn.text:SetTextColor(0.68, 0.72, 0.78)
+					ApplyGradient(btn._wrBg, "VERTICAL", 0.04, 0.045, 0.07, 0.92, 0.07, 0.075, 0.11, 0.92)
+				end
 			end
 		end
 	end
@@ -2264,6 +2298,7 @@ function NS:RefreshUI()
 		SetBarFillGradient(ui.barRank, 0.92, 0.66, 0.16)
 	end
 	setBar(ui.barCap, st.totalPts, st.weeklyCap)
+	SetBarQuestPreview(ui.barCap, st.totalPts, st.questBonus, st.weeklyCap)
 	setBar(ui.barR14, st.totalPts, st.r14Target)
 	if st.isCapped then
 		SetBarFillGradient(ui.barCap, 0.22, 0.84, 0.48)
@@ -2471,6 +2506,18 @@ local function ShowTooltip(selfFrame)
 	GameTooltip:AddDoubleLine(L.HK_LIFETIME, string.format("%s (%s %s · %s %s)", NS.FormatNumber(st.hkLifetime), L.TODAY_SHORT, NS.FormatNumber(st.hkToday), L.WEEK_SHORT, NS.FormatNumber(st.hkWeek)), 0.8, 0.8, 0.8, 0.95, 0.85, 0.5)
 	GameTooltip:AddDoubleLine(L.QUESTS_LABEL, string.format("%d/%d (-%d %s)", w.completed, w.target, st.questBonus, L.PTS_UNIT or "pts"), 0.8, 0.8, 0.8, 1, 0.85, 0.3)
 	GameTooltip:AddDoubleLine(L.KPI_PACE .. ":", string.format("%.1fh/%s (%s) · %d", st.hoursPerDay, L.DAY_SHORT or "d", st.usingAutoHours and L.MEASURED_TAG or L.BASE_TAG, st.queueSamples or 0), 0.8, 0.8, 0.8, 0.4, 0.85, 1)
+
+	local lState, lMap, lElapsed = "idle", "", 0
+	if NS.GetLivePrimaryStatus then
+		lState, lMap, lElapsed = NS:GetLivePrimaryStatus()
+	end
+	if lState == "confirm" then
+		GameTooltip:AddDoubleLine(L.TT_POP_READY, lMap .. " (" .. NS.FormatMMSS(lElapsed) .. ")", 0.8, 0.8, 0.8, 1, 0.84, 0.16)
+	elseif lState == "active" then
+		GameTooltip:AddDoubleLine(L.TT_IN_BG .. ":", lMap .. " (" .. NS.FormatMMSS(lElapsed) .. ")", 0.8, 0.8, 0.8, 0.98, 0.42, 0.34)
+	elseif lState == "queued" then
+		GameTooltip:AddDoubleLine(L.TT_IN_QUEUE .. ":", lMap .. " (" .. NS.FormatMMSS(lElapsed) .. ")", 0.8, 0.8, 0.8, 0.40, 0.85, 1.0)
+	end
 
 	if st.avIgnored > 0 then
 		GameTooltip:AddLine(string.format(L.AV_IGNORED_FMT, tostring(st.avIgnored)), 0.65, 0.65, 0.68)

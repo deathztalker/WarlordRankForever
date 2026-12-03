@@ -1,5 +1,15 @@
 # Changelog
 
+## v4.7.1
+- **Golden Quest-Bonus Segment on Weekly Cap Bar (`UI.lua`, `EmbedPvP.lua`):**
+  - Added a translucent golden projection segment (`SetBarQuestPreview`) onto the **Weekly Cap** progress bar (both in the Overview tab and in the embedded PvP frame) showing visually how much closer your pending weekly PvP quests (`-500p`, `-750p`, `-1000p`, etc.) bring you to cap.
+- **Zero-Allocation UI Refresh Caching & Collapsed Live Status (`UI.lua`):**
+  - Cached bar gradient colors (`_fillR`/`_fillG`/`_fillB`) in `SetBarFillGradient` and active tab styling state (`_tabActiveState`) in `RefreshUI` so repeated refreshes skip redundant gradient/color object allocations.
+  - Added live Queue / Pop / Active BG status lines directly inside the main dashboard hover tooltip (`ShowTooltip`) when hovered while collapsed.
+- **Countdown Polish, Complete UTF-8 Accent Folding & RU/ZH Rank Header Parsing (`Core.lua`, `Scanner.lua`):**
+  - Polished `FormatResetCountdown` so sub-hour reset countdowns display cleanly (`24m` instead of `0h 24m`).
+  - Completed uppercase Latin UTF-8 accent mappings in `ACCENT_MAP` and added Russian (`Ранг N - ...`) and Simplified Chinese (`军阶N - ...`) rank title parsing in `ExtractFromStrings`.
+
 ## v4.7.0
 - **Exact Per-Quest Rank Point Detection (500p / 750p / 1000p+ & Custom Rewards) (`Scanner.lua`, `Core.lua`):**
   - Expanded `ExtractQuestRankReward` with multi-tier API & tooltip scanning (`GetQuestRewardCurrencies`, `GetQuestRewardReputations` on `C_QuestLog` & `C_QuestInfoSystem`, `C_QuestLog.GetQuestRewardSpells` spell tooltips/descriptions, reward item tooltips via `GetItemByID`, and adjacent-line quest hyperlink parsing `ParseTooltipDataForRankPts`) so quests granting **500p**, **750p**, **1000p**, or other custom amounts are identified per quest ID.

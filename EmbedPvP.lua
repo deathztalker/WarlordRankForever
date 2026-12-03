@@ -541,6 +541,7 @@ function NS:RefreshPvPEmbed()
 	local capEta = st.cap.net > 0 and string.format("~%d %s", st.cap.bgs, L.BG_SHORT) or "|cff44ee66OK|r"
 	emb.barCap.value:SetText(string.format("%d/%d (%.1f%%) · %s", st.totalPts, st.weeklyCap, capPct, capEta))
 	UI.SetBarTarget(emb.barCap, st.totalPts, st.weeklyCap, false)
+	if UI.SetBarQuestPreview then UI.SetBarQuestPreview(emb.barCap, st.totalPts, st.questBonus, st.weeklyCap) end
 	if st.isCapped then
 		UI.SetBarFillGradient(emb.barCap, 0.22, 0.84, 0.48)
 	else
