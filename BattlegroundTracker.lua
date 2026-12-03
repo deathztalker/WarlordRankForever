@@ -164,8 +164,8 @@ local function FinishActiveMatch(qState, winner, now)
 		resWord, mapName, entry.pts, NS.FormatMMSS(matchSec), db.totalPoints or 0, db.weeklyCap or 8400))
 
 	if NS.ResetAutoScanFlag then NS:ResetAutoScanFlag() end
-	if NS.SyncCharacterPvPStats then NS:SyncCharacterPvPStats() end
-	if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
+	if NS.SyncCharacterPvPStats then NS:SyncCharacterPvPStats(true) end
+	if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests(true) end
 	if NS.ScheduleScan then NS:ScheduleScan(0.8, true) end
 	return true
 end
@@ -447,10 +447,6 @@ function NS:InitTracker()
 	trackerFrame:SetScript("OnEvent", function(_, event, arg1)
 		local evWinner = (event == "PVP_MATCH_COMPLETE") and arg1 or nil
 		NS:ProcessBattlefieldState(event, evWinner)
-		if event == "PLAYER_ENTERING_WORLD" then
-			if NS.SyncCharacterPvPStats then NS:SyncCharacterPvPStats() end
-			if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
-		end
 	end)
 
 	tickerFrame:Hide()
@@ -481,8 +477,7 @@ function NS:InitTracker()
 					else
 						if mainShown and NS.UpdateLiveStatusLine then
 							NS:UpdateLiveStatusLine()
-						end
-						if embShown and NS.UpdatePvPEmbedStatus then
+						elseif embShown and NS.UpdatePvPEmbedStatus then
 							NS:UpdatePvPEmbedStatus()
 						end
 					end

@@ -1,5 +1,14 @@
 # Changelog
 
+## v4.8.5
+- **Hidden-Window Fast-Path & Event/Ticker Deduplication (`UI.lua`, `BattlegroundTracker.lua`, `Core.lua`):**
+  - Added an early fast-path in `NS:RefreshUI()` when `WarlordRankFrame` is hidden: updates only minimap badge/toggle button (plus PvP Embed when open) without running full `ComputeStats()` or touching dashboard widgets while farming BGs.
+  - Eliminated duplicate `RefreshUI()` / `UpdatePvPEmbedStatus()` calls in `RestoreAutoMode()`, `FinishActiveMatch()`, `BattlegroundTracker`'s `PLAYER_ENTERING_WORLD` handler, and `tickerFrame:OnUpdate`.
+  - Hoisted `CalcGoal` outside `ComputeStats()` for zero per-call closure allocation, and clamped the R14 progress percentage in `ShareSummary()` to `0–100%`.
+- **Visual & Interactive Polish (`UI.lua`):**
+  - Added a bright `1px` gold landing cap marker (`questPreviewCap`) to the tip of the golden pending-quest bonus segment on Weekly Cap bars.
+  - Made Overview projection/ETA rows (`Next Rank`, `Weekly Cap`, `Rank 14`) clickable to jump directly to Settings simulation, and added active `Bonus BG:` status to **Map Breakdown** row tooltips.
+
 ## v4.8.4
 - **Unified Single-Pass Full Sync & Zero-Alloc Quest Scanning (`Scanner.lua`, `Core.lua`, `UI.lua`, `EmbedPvP.lua`):**
   - Added optional `silent` mode to `SyncCharacterPvPStats` & `ScanWeeklyPvPQuests` and introduced `NS:RunFullSync(printOk, printNone)`, consolidating all manual sync entry points (`/wr scan`, header `[S]`, Minimap right-click, Addon Compartment right-click, and EmbedPvP `Sync`) as well as login/quest events into a single unified UI refresh pass.

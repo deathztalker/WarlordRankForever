@@ -314,6 +314,7 @@ local function UpdateBarQuestPreview(widget)
 		widget._qpX1 = nil
 		widget._qpW = nil
 		widget.questPreview:Hide()
+		if widget.questPreviewCap then widget.questPreviewCap:Hide() end
 		return
 	end
 	local startFrac = c / safeMax
@@ -332,6 +333,7 @@ local function UpdateBarQuestPreview(widget)
 		widget.questPreview:SetWidth(segW)
 	end
 	widget.questPreview:Show()
+	if widget.questPreviewCap then widget.questPreviewCap:Show() end
 	if widget.questPreviewPulse and not (widget.questPreviewPulse.IsPlaying and widget.questPreviewPulse:IsPlaying()) then
 		widget.questPreviewPulse:Play()
 	end
@@ -454,6 +456,13 @@ local function MakeProgressBar(parent, yOff, titleText, fillR, fillG, fillB, the
 	questPreview:Hide()
 	local questPreviewPulse = MakePulseAnim(questPreview, 0.26, 0.56, 1.35)
 
+	local questPreviewCap = bar:CreateTexture(nil, "ARTWORK", nil, 4)
+	questPreviewCap:SetPoint("TOPRIGHT", questPreview, "TOPRIGHT", 0, 0)
+	questPreviewCap:SetPoint("BOTTOMRIGHT", questPreview, "BOTTOMRIGHT", 0, 0)
+	questPreviewCap:SetWidth(1)
+	SetSolidColor(questPreviewCap, 1.0, 0.94, 0.52, 0.92)
+	questPreviewCap:Hide()
+
 	local spark = bar:CreateTexture(nil, "OVERLAY")
 	spark:SetSize(compact and 12 or 16, math.floor(barH * 2.2))
 	spark:SetTexture("Interface\\CastingBar\\UI-CastingBar-Spark")
@@ -496,6 +505,7 @@ local function MakeProgressBar(parent, yOff, titleText, fillR, fillG, fillB, the
 	holder.bar = bar
 	holder.spark = spark
 	holder.questPreview = questPreview
+	holder.questPreviewCap = questPreviewCap
 	holder.questPreviewPulse = questPreviewPulse
 	holder.flashTex = flashTex
 	holder.flashAnim = flashAnim
@@ -1392,6 +1402,10 @@ local function BuildOverviewTab(parent, theme, db)
 		AttachHoverHighlight(estRow, 1.0, 0.90, 0.50, 0.08)
 		estRow:SetScript("OnEnter", function(er) ShowProgressTooltip(er, estKind) end)
 		estRow:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+		estRow:SetScript("OnMouseUp", function()
+			db.activeTab = "settings"
+			NS:RefreshUI()
+		end)
 	end
 
 	local estFoot = MakeText(estBox, "GameFontHighlightSmall", "LEFT")
@@ -1459,6 +1473,11 @@ local function ShowMapTooltip(row)
 	GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
 	GameTooltip:ClearLines()
 	GameTooltip:AddLine(row._mapName or L.UNKNOWN_MAP, theme.glow[1], theme.glow[2], theme.glow[3])
+	local bonusBG = NS.GetActiveBonusBGName and NS:GetActiveBonusBGName() or nil
+	if bonusBG and bonusBG ~= "" and row._mapName and NS.NormalizeMapKey
+		and NS.NormalizeMapKey(row._mapName) == NS.NormalizeMapKey(bonusBG) then
+		GameTooltip:AddDoubleLine(L.TT_BONUS_BG_LABEL, L.MODE_BONUS, 0.8, 0.8, 0.8, 1.0, 0.84, 0.28)
+	end
 	GameTooltip:AddDoubleLine(L.TT_GLOBAL, string.format("%d%s - %d%s (%.1f%%)", ms.wins, L.W_SHORT, ms.losses, L.L_SHORT, mwr), 0.8, 0.8, 0.8, 1, 1, 1)
 	GameTooltip:AddDoubleLine(L.TT_AVG_MATCH, NS.FormatMMSS(ms.avgMatchSec), 0.8, 0.8, 0.8, 0.92, 0.94, 0.98)
 	local qStr = ((tonumber(ms.avgQueueSec) or 0) >= 5) and NS.FormatMMSS(ms.avgQueueSec) or "-"
@@ -2372,6 +2391,19 @@ end
 function NS:RefreshUI()
 	if not self.frame then return end
 	local db = self:EnsureDB()
+	if not self.frame:IsShown() then
+		if db.embedPvP == false then
+			EnsurePvPToggleButton(self:GetTheme())
+			UpdatePvPToggleLabel()
+		end
+		if self.UpdateMinimapButton then self:UpdateMinimapButton() end
+		local pvpOpen = (self.HasVisiblePvPAnchor and self:HasVisiblePvPAnchor())
+			or (self.IsEmbedShown and self:IsEmbedShown())
+		if pvpOpen and self.RefreshPvPEmbed then
+			self:RefreshPvPEmbed()
+		end
+		return
+	end
 	local L = self.L
 	local st = self:ComputeStats()
 	local theme = self:GetTheme()

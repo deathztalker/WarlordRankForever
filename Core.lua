@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "4.8.4"
+NS.VERSION = "4.8.5"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -1711,9 +1711,18 @@ function NS:RestoreAutoMode()
 	db.autoMode = true
 	db.autoQuests = true
 	db.autoHours = true
-	if self.SyncCharacterPvPStats then self:SyncCharacterPvPStats() end
-	if self.ScanWeeklyPvPQuests then self:ScanWeeklyPvPQuests() end
+	if self.SyncCharacterPvPStats then self:SyncCharacterPvPStats(true) end
+	if self.ScanWeeklyPvPQuests then self:ScanWeeklyPvPQuests(true) end
 	if self.RefreshUI then self:RefreshUI() end
+end
+
+local function CalcGoal(rawRemaining, subtractQuests, questBonus, avgPts, cycleMin, hoursPerDay)
+	local raw = math.max(0, rawRemaining)
+	local net = subtractQuests and math.max(0, raw - questBonus) or raw
+	local bgs = (net > 0 and avgPts > 0) and math.ceil(net / avgPts) or 0
+	local hours = (bgs > 0 and cycleMin > 0) and ((bgs * cycleMin) / 60) or 0
+	local days = (hours > 0 and hoursPerDay > 0) and (hours / hoursPerDay) or 0
+	return { raw = raw, net = net, bgs = bgs, hours = hours, days = days }
 end
 
 function NS:ComputeStats()
@@ -1821,15 +1830,6 @@ function NS:ComputeStats()
 	local effectiveQuests = db.autoQuests and weekly.totalPending or self.Clamp(tonumber(db.pendingQuests) or 0, 0, 10)
 	local questBonus = db.autoQuests and (weekly.totalPendingPts or (weekly.totalPending * self.QUEST_PTS)) or (effectiveQuests * manualQVal)
 
-	local function calcGoal(rawRemaining, subtractQuests)
-		local raw = math.max(0, rawRemaining)
-		local net = subtractQuests and math.max(0, raw - questBonus) or raw
-		local bgs = (net > 0 and avgPts > 0) and math.ceil(net / avgPts) or 0
-		local hours = (bgs > 0 and cycleMin > 0) and ((bgs * cycleMin) / 60) or 0
-		local days = (hours > 0 and hoursPerDay > 0) and (hours / hoursPerDay) or 0
-		return { raw = raw, net = net, bgs = bgs, hours = hours, days = days }
-	end
-
 	local rankCur = math.max(0, tonumber(db.rankCurrent) or 0)
 	local rankMax = math.max(1, tonumber(db.rankMax) or 750)
 	local totalPts = math.max(0, tonumber(db.totalPoints) or 0)
@@ -1890,9 +1890,9 @@ function NS:ComputeStats()
 		highestRankNumber = math.max(0, tonumber(db.highestRankNumber) or 0),
 		highestRankName = type(db.highestRankName) == "string" and db.highestRankName or "",
 		avIgnored = math.max(0, tonumber(db.avIgnored) or 0),
-		nextRank = ((db.rankNumber or 0) >= 14 or isR14) and calcGoal(0, false) or calcGoal(rankMax - rankCur, false),
-		cap = calcGoal(weeklyCap - totalPts, true),
-		r14 = calcGoal(r14Target - totalPts, true),
+		nextRank = ((db.rankNumber or 0) >= 14 or isR14) and CalcGoal(0, false, questBonus, avgPts, cycleMin, hoursPerDay) or CalcGoal(rankMax - rankCur, false, questBonus, avgPts, cycleMin, hoursPerDay),
+		cap = CalcGoal(weeklyCap - totalPts, true, questBonus, avgPts, cycleMin, hoursPerDay),
+		r14 = CalcGoal(r14Target - totalPts, true, questBonus, avgPts, cycleMin, hoursPerDay),
 	}
 end
 
@@ -1902,7 +1902,7 @@ function NS:ShareSummary(channel)
 	local st = self:ComputeStats()
 	local rankTag = (db.rankNumber or 0) > 0 and string.format("R%d %s (%d/%d)", db.rankNumber, db.rankName or "", st.rankCur, st.rankMax) or "PvP"
 	local msg = string.format(L.SHARE_FMT or "[WarlordRank] %s | Total: %d/%d | R14: %.1f%% (%d BGs) | WR: %.0f%% | HK: %s (%d)",
-		rankTag, st.totalPts, st.weeklyCap, st.totalPts * 100 / st.r14Target, st.r14.bgs, st.wrPct, NS.FormatNumber(st.hkLifetime), st.hkToday)
+		rankTag, st.totalPts, st.weeklyCap, self.Clamp(st.totalPts * 100 / st.r14Target, 0, 100), st.r14.bgs, st.wrPct, NS.FormatNumber(st.hkLifetime), st.hkToday)
 	local ch = string.lower(tostring(channel or ""))
 	if type(SendChatMessage) == "function" and (ch == "bg" or ch == "party" or ch == "raid" or ch == "guild" or ch == "say") then
 		local targetCh = (ch == "bg" and "INSTANCE_CHAT") or string.upper(ch)
