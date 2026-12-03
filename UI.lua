@@ -12,6 +12,7 @@ local ui = {}
 local hookedPvPFrames = {}
 local dockMonitor = CreateFrame("Frame")
 local dockTick = 0
+local watchTicks = 0
 local lastDocked = nil
 local lastShown = nil
 local lastTarget = nil
@@ -298,6 +299,9 @@ local function UpdateBarQuestPreview(widget)
 	local c = NS.Clamp(tonumber(widget.dispVal) or 0, 0, safeMax)
 	local b = math.max(0, tonumber(widget.questBonus) or 0)
 	if b <= 0 or c >= safeMax then
+		if widget.questPreviewPulse and widget.questPreviewPulse.IsPlaying and widget.questPreviewPulse:IsPlaying() then
+			widget.questPreviewPulse:Stop()
+		end
 		widget.questPreview:Hide()
 		return
 	end
@@ -313,6 +317,9 @@ local function UpdateBarQuestPreview(widget)
 	widget.questPreview:SetPoint("BOTTOMLEFT", widget.bar, "BOTTOMLEFT", x1, 1)
 	widget.questPreview:SetWidth(segW)
 	widget.questPreview:Show()
+	if widget.questPreviewPulse and not (widget.questPreviewPulse.IsPlaying and widget.questPreviewPulse:IsPlaying()) then
+		widget.questPreviewPulse:Play()
+	end
 end
 
 barLerpFrame:SetScript("OnUpdate", function(_, elapsed)
@@ -430,6 +437,7 @@ local function MakeProgressBar(parent, yOff, titleText, fillR, fillG, fillB, the
 	local questPreview = bar:CreateTexture(nil, "ARTWORK", nil, 3)
 	SetSolidColor(questPreview, 1.0, 0.84, 0.22, 0.44)
 	questPreview:Hide()
+	local questPreviewPulse = MakePulseAnim(questPreview, 0.26, 0.56, 1.35)
 
 	local spark = bar:CreateTexture(nil, "OVERLAY")
 	spark:SetSize(compact and 12 or 16, math.floor(barH * 2.2))
@@ -473,6 +481,7 @@ local function MakeProgressBar(parent, yOff, titleText, fillR, fillG, fillB, the
 	holder.bar = bar
 	holder.spark = spark
 	holder.questPreview = questPreview
+	holder.questPreviewPulse = questPreviewPulse
 	holder.flashTex = flashTex
 	holder.flashAnim = flashAnim
 	holder.fixedWidth = compact and 260 or (WIN_W - 24)
@@ -656,7 +665,6 @@ local function EnsurePvPToggleButton(theme)
 		if pvpToggleBtn then
 			pvpToggleBtn:Hide()
 		end
-		lastHostShown = false
 		return
 	end
 	local host = ResolveToggleHost()
@@ -797,6 +805,7 @@ function NS:UpdateDockLayout()
 	if self.RefreshPvPEmbed then
 		self:RefreshPvPEmbed()
 	end
+	lastHostShown = SafeShown(ResolveToggleHost())
 end
 
 function NS:UpdateLiveStatusLine()
@@ -1177,9 +1186,14 @@ local function BuildOverviewTab(parent, theme, db)
 	statusPill:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	AttachHoverHighlight(statusPill, theme.glow[1], theme.glow[2], theme.glow[3], 0.08)
 
-	local statusDot = statusPill:CreateTexture(nil, "OVERLAY")
+	local statusDotBg = statusPill:CreateTexture(nil, "OVERLAY", nil, 1)
+	statusDotBg:SetSize(9, 9)
+	statusDotBg:SetPoint("LEFT", 6, 0)
+	SetSolidColor(statusDotBg, 0, 0, 0, 0.78)
+
+	local statusDot = statusPill:CreateTexture(nil, "OVERLAY", nil, 2)
 	statusDot:SetSize(7, 7)
-	statusDot:SetPoint("LEFT", 7, 0)
+	statusDot:SetPoint("CENTER", statusDotBg, "CENTER", 0, 0)
 	SetSolidColor(statusDot, 0.45, 0.48, 0.52, 1)
 
 	local sessionText = MakeText(statusPill, "GameFontHighlightSmall", "RIGHT")
@@ -1558,7 +1572,11 @@ local function BuildHistoryTab(parent, theme)
 			row:EnableMouseWheel(true)
 			row:SetScript("OnMouseWheel", function(_, delta) ScrollHistory(delta) end)
 		end
-		ApplyCardBackdrop(row, { 0.07, 0.075, 0.105, 0.90 }, { 0.04, 0.04, 0.065, 0.92 }, bd, 0.45)
+		if (i % 2 == 0) then
+			ApplyCardBackdrop(row, { 0.055, 0.060, 0.090, 0.90 }, { 0.032, 0.035, 0.058, 0.92 }, bd, 0.42)
+		else
+			ApplyCardBackdrop(row, { 0.078, 0.083, 0.115, 0.90 }, { 0.045, 0.048, 0.072, 0.92 }, bd, 0.48)
+		end
 		row:SetScript("OnEnter", function(r) ShowMatchTooltip(r) end)
 		row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 		row:SetScript("OnMouseUp", function(r, mouseBtn)
@@ -1980,6 +1998,7 @@ local function BuildSettingsTab(parent, theme, db)
 	simBox:SetPoint("TOPRIGHT", -10, -132)
 	simBox:SetHeight(54)
 	ApplyCardBackdrop(simBox, { 0.055, 0.060, 0.095, 0.96 }, { 0.030, 0.032, 0.052, 0.98 }, bd, 0.72)
+	AddCornerAccents(simBox, 0.80, 0.64, 0.26, 0.55, 4)
 
 	local simStripe = simBox:CreateTexture(nil, "ARTWORK", nil, 2)
 	simStripe:SetPoint("TOPLEFT", 1, -1)
@@ -2201,6 +2220,29 @@ function NS:ApplyLocalizedLabels()
 	end
 end
 
+local function SetBarWithText(widget, cur, maxV)
+	local safeMax = math.max(1, maxV)
+	local frac = NS.Clamp(cur / safeMax, 0, 1)
+	local pctFmt = (frac > 0 and frac < 1) and "%.1f%%" or "%.0f%%"
+	widget.value:SetText(string.format("%d / %d (" .. pctFmt .. ")", cur, maxV, frac * 100))
+	SetBarTarget(widget, cur, safeMax, false)
+end
+
+local function StyleAutoPill(btn, isAuto, hasReal)
+	if not btn or not btn.text then return end
+	local L = NS.L
+	if not isAuto then
+		btn.text:SetText(L.QUESTS_MAN)
+		btn.text:SetTextColor(0.45, 0.82, 1.0)
+	elseif hasReal then
+		btn.text:SetText(L.QUESTS_AUTO)
+		btn.text:SetTextColor(0.35, 0.92, 0.55)
+	else
+		btn.text:SetText(L.QUESTS_AUTO)
+		btn.text:SetTextColor(1.0, 0.82, 0.30)
+	end
+end
+
 function NS:RefreshUI()
 	if not self.frame then return end
 	local db = self:EnsureDB()
@@ -2298,201 +2340,200 @@ function NS:RefreshUI()
 
 	self:UpdateLiveStatusLine()
 
-	-- Barras suaves con Lerp + gradiente horizontal
-	local function setBar(widget, cur, maxV)
-		local safeMax = math.max(1, maxV)
-		local frac = self.Clamp(cur / safeMax, 0, 1)
-		local pctFmt = (frac > 0 and frac < 1) and "%.1f%%" or "%.0f%%"
-		widget.value:SetText(string.format("%d / %d (" .. pctFmt .. ")", cur, maxV, frac * 100))
-		SetBarTarget(widget, cur, safeMax, false)
-	end
-	if (db.rankNumber or 0) >= 14 or st.isR14 then
-		ui.barRank.value:SetText("|cff44ee66MAX (100%)|r")
-		SetBarTarget(ui.barRank, 1, 1, false)
-		SetBarFillGradient(ui.barRank, 1.0, 0.82, 0.22)
-	else
-		setBar(ui.barRank, st.rankCur, st.rankMax)
-		SetBarFillGradient(ui.barRank, 0.92, 0.66, 0.16)
-	end
-	setBar(ui.barCap, st.totalPts, st.weeklyCap)
-	SetBarQuestPreview(ui.barCap, st.totalPts, st.questBonus, st.weeklyCap)
-	setBar(ui.barR14, st.totalPts, st.r14Target)
-	if st.isCapped then
-		SetBarFillGradient(ui.barCap, 0.22, 0.84, 0.48)
-	else
-		SetBarFillGradient(ui.barCap, theme.accent[1], theme.accent[2], theme.accent[3])
-	end
-	if st.isR14 then
-		SetBarFillGradient(ui.barR14, 1.0, 0.82, 0.22)
-	else
-		SetBarFillGradient(ui.barR14, theme.factionColor[1], theme.factionColor[2], theme.factionColor[3])
-	end
+	local tab = db.activeTab or "overview"
+	if not db.collapsed and tab == "overview" then
+		-- Barras suaves con Lerp + gradiente horizontal
+		if (db.rankNumber or 0) >= 14 or st.isR14 then
+			ui.barRank.value:SetText("|cff44ee66MAX (100%)|r")
+			SetBarTarget(ui.barRank, 1, 1, false)
+			SetBarFillGradient(ui.barRank, 1.0, 0.82, 0.22)
+		else
+			SetBarWithText(ui.barRank, st.rankCur, st.rankMax)
+			SetBarFillGradient(ui.barRank, 0.92, 0.66, 0.16)
+		end
+		SetBarWithText(ui.barCap, st.totalPts, st.weeklyCap)
+		SetBarQuestPreview(ui.barCap, st.totalPts, st.questBonus, st.weeklyCap)
+		SetBarWithText(ui.barR14, st.totalPts, st.r14Target)
+		if st.isCapped then
+			SetBarFillGradient(ui.barCap, 0.22, 0.84, 0.48)
+		else
+			SetBarFillGradient(ui.barCap, theme.accent[1], theme.accent[2], theme.accent[3])
+		end
+		if st.isR14 then
+			SetBarFillGradient(ui.barR14, 1.0, 0.82, 0.22)
+		else
+			SetBarFillGradient(ui.barR14, theme.factionColor[1], theme.factionColor[2], theme.factionColor[3])
+		end
 
-	-- Semanales
-	local pShort = L.PTS_SHORT or "p"
-	if ui.weeklyPulse then ui.weeklyPulse:Stop(); ui.weeklyStripe:SetAlpha(1) end
-	if not db.autoQuests then
-		SetSolidColor(ui.weeklyStripe, 0.35, 0.75, 1.0, 1)
-		ui.weeklyText:SetTextColor(0.55, 0.85, 1.0)
-		ui.weeklyText:SetText(string.format(L.WEEKLY_MANUAL_FMT, st.effectiveQuests))
-		ui.weeklyBadge:SetText(string.format("-%d%s", st.questBonus, pShort))
-		ui.weeklyBadge:SetTextColor(0.45, 0.90, 0.55)
-	elseif w.ready > 0 then
-		local readyQuest = nil
-		for i = 1, #(w.activeList or {}) do
-			if w.activeList[i] and w.activeList[i].ready then
-				readyQuest = w.activeList[i]
-				break
+		-- Semanales
+		local pShort = L.PTS_SHORT or "p"
+		local wantWeeklyPulse = (db.autoQuests and w.ready > 0) and true or false
+		if ui.weeklyPulse then
+			local playing = ui.weeklyPulse.IsPlaying and ui.weeklyPulse:IsPlaying()
+			if wantWeeklyPulse and not playing then
+				ui.weeklyPulse:Play()
+			elseif not wantWeeklyPulse and playing then
+				ui.weeklyPulse:Stop()
+				ui.weeklyStripe:SetAlpha(1)
 			end
 		end
-		local firstTitle = (readyQuest and readyQuest.title) or (w.activeList[1] and w.activeList[1].title) or L.WEEKLY_DEFAULT_TITLE
-		SetSolidColor(ui.weeklyStripe, 1.0, 0.84, 0.16, 1)
-		if ui.weeklyPulse then ui.weeklyPulse:Play() end
-		ui.weeklyText:SetTextColor(1.0, 0.88, 0.28)
-		ui.weeklyText:SetText(string.format(L.WEEKLY_READY_FMT, firstTitle, w.readyPts or 0))
-		ui.weeklyBadge:SetText(string.format("OK %d/%d", w.completed, w.target))
-		ui.weeklyBadge:SetTextColor(1.0, 0.88, 0.28)
-	elseif w.unpicked > 0 then
-		SetSolidColor(ui.weeklyStripe, 1.0, 0.58, 0.12, 1)
-		ui.weeklyText:SetTextColor(1.0, 0.68, 0.24)
-		if w.unpicked == 1 then
-			local missPts = (w.unpickedPts and w.unpickedPts > 0) and w.unpickedPts or self.QUEST_PTS
-			ui.weeklyText:SetText("[!] " .. string.format(L.WEEKLY_MISSING_ONE, missPts))
+		if not db.autoQuests then
+			SetSolidColor(ui.weeklyStripe, 0.35, 0.75, 1.0, 1)
+			ui.weeklyText:SetTextColor(0.55, 0.85, 1.0)
+			ui.weeklyText:SetText(string.format(L.WEEKLY_MANUAL_FMT, st.effectiveQuests))
+			ui.weeklyBadge:SetText(string.format("-%d%s", st.questBonus, pShort))
+			ui.weeklyBadge:SetTextColor(0.45, 0.90, 0.55)
+		elseif w.ready > 0 then
+			local readyQuest = nil
+			for i = 1, #(w.activeList or {}) do
+				if w.activeList[i] and w.activeList[i].ready then
+					readyQuest = w.activeList[i]
+					break
+				end
+			end
+			local firstTitle = (readyQuest and readyQuest.title) or (w.activeList[1] and w.activeList[1].title) or L.WEEKLY_DEFAULT_TITLE
+			SetSolidColor(ui.weeklyStripe, 1.0, 0.84, 0.16, 1)
+			ui.weeklyText:SetTextColor(1.0, 0.88, 0.28)
+			ui.weeklyText:SetText(string.format(L.WEEKLY_READY_FMT, firstTitle, w.readyPts or 0))
+			ui.weeklyBadge:SetText(string.format("OK %d/%d", w.completed, w.target))
+			ui.weeklyBadge:SetTextColor(1.0, 0.88, 0.28)
+		elseif w.unpicked > 0 then
+			SetSolidColor(ui.weeklyStripe, 1.0, 0.58, 0.12, 1)
+			ui.weeklyText:SetTextColor(1.0, 0.68, 0.24)
+			if w.unpicked == 1 then
+				local missPts = (w.unpickedPts and w.unpickedPts > 0) and w.unpickedPts or self.QUEST_PTS
+				ui.weeklyText:SetText("[!] " .. string.format(L.WEEKLY_MISSING_ONE, missPts))
+			else
+				ui.weeklyText:SetText("[!] " .. string.format(L.WEEKLY_MISSING_MANY, w.unpicked, w.unpickedPts or 0))
+			end
+			ui.weeklyBadge:SetText(string.format("%d/%d", w.completed, w.target))
+			ui.weeklyBadge:SetTextColor(1.0, 0.68, 0.24)
+		elseif w.inProgress > 0 then
+			local q = nil
+			for i = 1, #(w.activeList or {}) do
+				if w.activeList[i] and not w.activeList[i].ready then
+					q = w.activeList[i]
+					break
+				end
+			end
+			q = q or w.activeList[1]
+			local rawTitle = (q and q.title) or ""
+			local shortTitle = rawTitle ~= "" and rawTitle or L.WEEKLY_DEFAULT_TITLE
+			shortTitle = string.gsub(shortTitle, "[Ss]emana ", "sem. ")
+			shortTitle = string.gsub(shortTitle, "[Ww]eek ", "wk. ")
+			shortTitle = string.gsub(shortTitle, "[Ww]oche ", "Wo. ")
+			shortTitle = string.gsub(shortTitle, "[Ss]emaine ", "sem. ")
+			local label = q and (q.progress and (shortTitle .. " (" .. q.progress .. ")") or shortTitle) or L.WEEKLY_DEFAULT_TITLE
+			SetSolidColor(ui.weeklyStripe, theme.accent[1], theme.accent[2], theme.accent[3], 1)
+			ui.weeklyText:SetTextColor(theme.glow[1], theme.glow[2], theme.glow[3])
+			ui.weeklyText:SetText(string.format(L.WEEKLY_PROG_FMT, label))
+			ui.weeklyBadge:SetText(string.format("-%d%s", w.totalPendingPts or 0, pShort))
+			ui.weeklyBadge:SetTextColor(0.85, 0.90, 0.96)
 		else
-			ui.weeklyText:SetText("[!] " .. string.format(L.WEEKLY_MISSING_MANY, w.unpicked, w.unpickedPts or 0))
+			SetSolidColor(ui.weeklyStripe, 0.22, 0.84, 0.45, 1)
+			ui.weeklyText:SetTextColor(0.38, 0.92, 0.56)
+			ui.weeklyText:SetText(string.format(L.WEEKLY_DONE_FMT, w.completed, w.target))
+			ui.weeklyBadge:SetText(NS.FormatResetCountdown(w.secUntilReset))
+			ui.weeklyBadge:SetTextColor(0.65, 0.72, 0.80)
 		end
-		ui.weeklyBadge:SetText(string.format("%d/%d", w.completed, w.target))
-		ui.weeklyBadge:SetTextColor(1.0, 0.68, 0.24)
-	elseif w.inProgress > 0 then
-		local q = nil
-		for i = 1, #(w.activeList or {}) do
-			if w.activeList[i] and not w.activeList[i].ready then
-				q = w.activeList[i]
-				break
+
+		-- Grid KPI 2x2 con colores semanticos, Tira HK Totales y Proyeccion
+		ui.kpiWR.value:SetText(st.hasRealWR and string.format("%.0f%% (%d %s)", st.wrPct, st.totalMatches, L.BG_SHORT) or string.format("%.0f%% (%s)", st.wrPct, L.EST_TAG))
+		if st.wrPct >= 55 then
+			ui.kpiWR.value:SetTextColor(0.38, 0.94, 0.56)
+		elseif st.wrPct >= 45 then
+			ui.kpiWR.value:SetTextColor(1.0, 0.86, 0.36)
+		else
+			ui.kpiWR.value:SetTextColor(1.0, 0.48, 0.42)
+		end
+		ui.kpiTime.value:SetText(string.format("%s%s / %s%s",
+			NS.FormatMin(st.queueMin), st.hasRealQueue and "" or "*",
+			NS.FormatMin(st.matchMin), st.hasRealMatch and "" or "*"))
+		ui.kpiRate.value:SetText(string.format("%.0f/%s · %.0f/h", st.avgPts, L.BG_SHORT, st.ptsPerHour))
+		ui.kpiRate.value:SetTextColor(0.50, 0.94, 0.78)
+		ui.kpiMode.value:SetText(string.format("%s · %.1fh/%s", db.bonusMode and L.MODE_BONUS_SHORT or L.MODE_NORMAL_SHORT, st.hoursPerDay, L.DAY_SHORT or "d"))
+		if db.bonusMode then
+			ui.kpiMode.value:SetTextColor(1.0, 0.84, 0.32)
+		else
+			ui.kpiMode.value:SetTextColor(0.90, 0.94, 1.0)
+		end
+
+		if ui.hkStripLeft then
+			ui.hkStripLeft:SetText(string.format("%s: |cffffcc33%s|r · %s %s · %s %s · %s %s",
+				L.HK_SHORT, NS.FormatNumber(st.hkLifetime),
+				L.TODAY_SHORT, NS.FormatNumber(st.hkToday),
+				L.YESTERDAY_SHORT, NS.FormatNumber(st.hkYesterday),
+				L.WEEK_SHORT, NS.FormatNumber(st.hkWeek)))
+			if st.capInc > 0 then
+				ui.hkStripRight:SetText(string.format(L.CAP_INC_SHORT, st.capInc))
+			elseif (st.highestRankNumber or 0) > 0 then
+				ui.hkStripRight:SetText(string.format(L.MAX_RANK_SHORT, st.highestRankNumber))
+			else
+				ui.hkStripRight:SetText(string.format("%d%s-%d%s", st.wins, L.W_SHORT, st.losses, L.L_SHORT))
 			end
 		end
-		q = q or w.activeList[1]
-		local rawTitle = (q and q.title) or ""
-		local shortTitle = rawTitle ~= "" and rawTitle or L.WEEKLY_DEFAULT_TITLE
-		shortTitle = string.gsub(shortTitle, "[Ss]emana ", "sem. ")
-		shortTitle = string.gsub(shortTitle, "[Ww]eek ", "wk. ")
-		shortTitle = string.gsub(shortTitle, "[Ww]oche ", "Wo. ")
-		shortTitle = string.gsub(shortTitle, "[Ss]emaine ", "sem. ")
-		local label = q and (q.progress and (shortTitle .. " (" .. q.progress .. ")") or shortTitle) or L.WEEKLY_DEFAULT_TITLE
-		SetSolidColor(ui.weeklyStripe, theme.accent[1], theme.accent[2], theme.accent[3], 1)
-		ui.weeklyText:SetTextColor(theme.glow[1], theme.glow[2], theme.glow[3])
-		ui.weeklyText:SetText(string.format(L.WEEKLY_PROG_FMT, label))
-		ui.weeklyBadge:SetText(string.format("-%d%s", w.totalPendingPts or 0, pShort))
-		ui.weeklyBadge:SetTextColor(0.85, 0.90, 0.96)
-	else
-		SetSolidColor(ui.weeklyStripe, 0.22, 0.84, 0.45, 1)
-		ui.weeklyText:SetTextColor(0.38, 0.92, 0.56)
-		ui.weeklyText:SetText(string.format(L.WEEKLY_DONE_FMT, w.completed, w.target))
-		ui.weeklyBadge:SetText(NS.FormatResetCountdown(w.secUntilReset))
-		ui.weeklyBadge:SetTextColor(0.65, 0.72, 0.80)
-	end
 
-	-- Grid KPI 2x2, Tira HK Totales y Proyeccion
-	ui.kpiWR.value:SetText(st.hasRealWR and string.format("%.0f%% (%d %s)", st.wrPct, st.totalMatches, L.BG_SHORT) or string.format("%.0f%% (%s)", st.wrPct, L.EST_TAG))
-	ui.kpiTime.value:SetText(string.format("%s%s / %s%s",
-		NS.FormatMin(st.queueMin), st.hasRealQueue and "" or "*",
-		NS.FormatMin(st.matchMin), st.hasRealMatch and "" or "*"))
-	ui.kpiRate.value:SetText(string.format("%.0f/%s · %.0f/h", st.avgPts, L.BG_SHORT, st.ptsPerHour))
-	ui.kpiMode.value:SetText(string.format("%s · %.1fh/%s", db.bonusMode and L.MODE_BONUS_SHORT or L.MODE_NORMAL_SHORT, st.hoursPerDay, L.DAY_SHORT or "d"))
+		ui.estRank.value:SetText(FormatGoalEstimate(st.nextRank, false, L.DONE))
+		ui.estCap.value:SetText(FormatGoalEstimate(st.cap, true, L.CAPPED_LABEL or L.DONE))
+		ui.estR14.value:SetText(FormatGoalEstimate(st.r14, true, L.DONE))
 
-	if ui.hkStripLeft then
-		ui.hkStripLeft:SetText(string.format("%s: |cffffcc33%s|r · %s %s · %s %s · %s %s",
-			L.HK_SHORT, NS.FormatNumber(st.hkLifetime),
-			L.TODAY_SHORT, NS.FormatNumber(st.hkToday),
-			L.YESTERDAY_SHORT, NS.FormatNumber(st.hkYesterday),
-			L.WEEK_SHORT, NS.FormatNumber(st.hkWeek)))
-		if st.capInc > 0 then
-			ui.hkStripRight:SetText(string.format(L.CAP_INC_SHORT, st.capInc))
-		elseif (st.highestRankNumber or 0) > 0 then
-			ui.hkStripRight:SetText(string.format(L.MAX_RANK_SHORT, st.highestRankNumber))
+		if st.weeksToR14Cap and st.r14.net > 0 then
+			ui.estFoot:SetText(string.format(L.EST_FOOT_CAP_FMT,
+				st.weeksToR14Cap, st.capInc, NS.FormatResetCountdown(w.secUntilReset)))
 		else
-			ui.hkStripRight:SetText(string.format("%d%s-%d%s", st.wins, L.W_SHORT, st.losses, L.L_SHORT))
+			ui.estFoot:SetText(string.format(L.EST_FOOT_HK_FMT,
+				NS.FormatResetCountdown(w.secUntilReset), NS.FormatNumber(st.hkLifetime), NS.FormatNumber(st.hkToday), NS.FormatNumber(st.hkWeek)))
 		end
-	end
-
-	ui.estRank.value:SetText(FormatGoalEstimate(st.nextRank, false, L.DONE))
-	ui.estCap.value:SetText(FormatGoalEstimate(st.cap, true, L.CAPPED_LABEL or L.DONE))
-	ui.estR14.value:SetText(FormatGoalEstimate(st.r14, true, L.DONE))
-
-	if st.weeksToR14Cap and st.r14.net > 0 then
-		ui.estFoot:SetText(string.format(L.EST_FOOT_CAP_FMT,
-			st.weeksToR14Cap, st.capInc, NS.FormatResetCountdown(w.secUntilReset)))
-	else
-		ui.estFoot:SetText(string.format(L.EST_FOOT_HK_FMT,
-			NS.FormatResetCountdown(w.secUntilReset), NS.FormatNumber(st.hkLifetime), NS.FormatNumber(st.hkToday), NS.FormatNumber(st.hkWeek)))
-	end
-
-	-- Pestaña Historial
-	if not db.collapsed and (db.activeTab or "overview") == "history" then
+	elseif not db.collapsed and tab == "history" then
 		RefreshHistoryTab(st, db)
-	end
+	elseif not db.collapsed and tab == "settings" then
+		ui.modeBtn.text:SetText((db.bonusMode and L.MODE_BONUS or L.MODE_NORMAL) .. (db.autoMode and " [A]" or ""))
+		ui.modeBtn.text:SetTextColor(db.bonusMode and 1.0 or 0.92, db.bonusMode and 0.82 or 0.92, db.bonusMode and 0.25 or 0.94)
 
-	-- Pestaña Ajustes
-	ui.modeBtn.text:SetText((db.bonusMode and L.MODE_BONUS or L.MODE_NORMAL) .. (db.autoMode and " [A]" or ""))
-	ui.modeBtn.text:SetTextColor(db.bonusMode and 1.0 or 0.92, db.bonusMode and 0.82 or 0.92, db.bonusMode and 0.25 or 0.94)
-
-	if st.isAllRealAuto then
-		ui.sourceBtn.text:SetText(L.STATS_REAL)
-		ui.sourceBtn.text:SetTextColor(0.35, 0.88, 0.55)
-	elseif st.isAnyRealAuto then
-		ui.sourceBtn.text:SetText(L.STATS_MIXED or L.STATS_MANUAL)
-		ui.sourceBtn.text:SetTextColor(1.0, 0.82, 0.28)
-	else
-		ui.sourceBtn.text:SetText(L.STATS_MANUAL)
-		ui.sourceBtn.text:SetTextColor(0.45, 0.82, 1.0)
-	end
-
-	local embOn = (db.embedPvP ~= false)
-	ui.embedBtn.text:SetText(L.EMBED_LABEL .. ": " .. (embOn and "|cff44ee66ON|r" or "|cffff6655OFF|r"))
-
-	local mmOn = not (db.minimap and db.minimap.hide)
-	ui.minimapBtnOpt.text:SetText(L.MINIMAP_LABEL .. ": " .. (mmOn and "|cff44ee66ON|r" or "|cffff6655OFF|r"))
-
-	if ui.langBtn then
-		local dispLang = NS.GetLanguageDisplayName and NS:GetLanguageDisplayName(db.language) or tostring(db.language or "auto")
-		ui.langBtn.text:SetText(L.LANG_LABEL .. ": " .. dispLang)
-	end
-
-	ui.qAutoBtn.text:SetText(db.autoQuests and L.QUESTS_AUTO or L.QUESTS_MAN)
-	ui.qAutoBtn.text:SetTextColor(db.autoQuests and 0.35 or 0.45, db.autoQuests and 0.90 or 0.82, db.autoQuests and 0.55 or 1.0)
-	ui.questVal:SetText(tostring(st.effectiveQuests))
-	ui.questSub:SetText(string.format("(-%d)", st.questBonus))
-
-	local function styleAutoPill(btn, isAuto, hasReal)
-		if not btn or not btn.text then return end
-		if not isAuto then
-			btn.text:SetText(L.QUESTS_MAN)
-			btn.text:SetTextColor(0.45, 0.82, 1.0)
-		elseif hasReal then
-			btn.text:SetText(L.QUESTS_AUTO)
-			btn.text:SetTextColor(0.35, 0.92, 0.55)
+		if st.isAllRealAuto then
+			ui.sourceBtn.text:SetText(L.STATS_REAL)
+			ui.sourceBtn.text:SetTextColor(0.35, 0.88, 0.55)
+		elseif st.isAnyRealAuto then
+			ui.sourceBtn.text:SetText(L.STATS_MIXED or L.STATS_MANUAL)
+			ui.sourceBtn.text:SetTextColor(1.0, 0.82, 0.28)
 		else
-			btn.text:SetText(L.QUESTS_AUTO)
-			btn.text:SetTextColor(1.0, 0.82, 0.30)
+			ui.sourceBtn.text:SetText(L.STATS_MANUAL)
+			ui.sourceBtn.text:SetTextColor(0.45, 0.82, 1.0)
 		end
-	end
 
-	ui.stepWR.value:SetText(string.format("%.0f%%", st.wrPct))
-	styleAutoPill(ui.stepWR.autoBtn, st.autoWR, st.hasRealWR)
+		local embOn = (db.embedPvP ~= false)
+		ui.embedBtn.text:SetText(L.EMBED_LABEL .. ": " .. (embOn and "|cff44ee66ON|r" or "|cffff6655OFF|r"))
 
-	ui.stepQueue.value:SetText(NS.FormatMin(st.queueMin))
-	styleAutoPill(ui.stepQueue.autoBtn, st.autoQueue, st.hasRealQueue)
+		local mmOn = not (db.minimap and db.minimap.hide)
+		ui.minimapBtnOpt.text:SetText(L.MINIMAP_LABEL .. ": " .. (mmOn and "|cff44ee66ON|r" or "|cffff6655OFF|r"))
 
-	ui.stepMatch.value:SetText(NS.FormatMin(st.matchMin))
-	styleAutoPill(ui.stepMatch.autoBtn, st.autoMatch, st.hasRealMatch)
+		if ui.langBtn then
+			local dispLang = NS.GetLanguageDisplayName and NS:GetLanguageDisplayName(db.language) or tostring(db.language or "auto")
+			ui.langBtn.text:SetText(L.LANG_LABEL .. ": " .. dispLang)
+		end
 
-	ui.stepHours.value:SetText(string.format("%.1fh", st.hoursPerDay))
-	styleAutoPill(ui.stepHours.autoBtn, (db.autoHours ~= false), st.usingAutoHours)
+		ui.qAutoBtn.text:SetText(db.autoQuests and L.QUESTS_AUTO or L.QUESTS_MAN)
+		ui.qAutoBtn.text:SetTextColor(db.autoQuests and 0.35 or 0.45, db.autoQuests and 0.90 or 0.82, db.autoQuests and 0.55 or 1.0)
+		ui.questVal:SetText(tostring(st.effectiveQuests))
+		ui.questSub:SetText(string.format("(-%d)", st.questBonus))
 
-	if ui.simRate then
-		ui.simRate:SetText(string.format(L.SIM_RATE_FMT, st.cycleMin, st.avgPts, L.BG_SHORT, st.ptsPerHour))
-		ui.simCapVal:SetText(FormatGoalEstimate(st.cap, true, L.CAPPED_LABEL or L.DONE))
-		ui.simR14Val:SetText(FormatGoalEstimate(st.r14, true, L.DONE))
+		ui.stepWR.value:SetText(string.format("%.0f%%", st.wrPct))
+		StyleAutoPill(ui.stepWR.autoBtn, st.autoWR, st.hasRealWR)
+
+		ui.stepQueue.value:SetText(NS.FormatMin(st.queueMin))
+		StyleAutoPill(ui.stepQueue.autoBtn, st.autoQueue, st.hasRealQueue)
+
+		ui.stepMatch.value:SetText(NS.FormatMin(st.matchMin))
+		StyleAutoPill(ui.stepMatch.autoBtn, st.autoMatch, st.hasRealMatch)
+
+		ui.stepHours.value:SetText(string.format("%.1fh", st.hoursPerDay))
+		StyleAutoPill(ui.stepHours.autoBtn, (db.autoHours ~= false), st.usingAutoHours)
+
+		if ui.simRate then
+			ui.simRate:SetText(string.format(L.SIM_RATE_FMT, st.cycleMin, st.avgPts, L.BG_SHORT, st.ptsPerHour))
+			ui.simCapVal:SetText(FormatGoalEstimate(st.cap, true, L.CAPPED_LABEL or L.DONE))
+			ui.simR14Val:SetText(FormatGoalEstimate(st.r14, true, L.DONE))
+		end
 	end
 
 	EnsurePvPToggleButton(theme)
@@ -2679,6 +2720,9 @@ function NS:UpdateMinimapBadge()
 		minimapBtn.dot:Hide()
 	end
 
+	if minimapBtn.dotBg then
+		minimapBtn.dotBg:SetShown(minimapBtn.dot:IsShown())
+	end
 	if minimapBtn.dotPulse then
 		if pulseSpeed then
 			SetPulseSpeed(minimapBtn.dotPulse, pulseSpeed)
@@ -2741,9 +2785,15 @@ local function CreateMinimapButton(theme)
 	ring:SetPoint("TOPLEFT")
 	ring:SetTexture("Interface\\Minimap\\MiniMap-TrackingBorder")
 
+	local dotBg = b:CreateTexture(nil, "OVERLAY", nil, 1)
+	dotBg:SetSize(9, 9)
+	dotBg:SetPoint("BOTTOMRIGHT", -3, 3)
+	SetSolidColor(dotBg, 0, 0, 0, 0.82)
+	dotBg:Hide()
+
 	local dot = b:CreateTexture(nil, "OVERLAY", nil, 2)
 	dot:SetSize(7, 7)
-	dot:SetPoint("BOTTOMRIGHT", -4, 4)
+	dot:SetPoint("CENTER", dotBg, "CENTER", 0, 0)
 	dot:Hide()
 
 	b:SetScript("OnDragStart", function(selfBtn)
@@ -2799,6 +2849,7 @@ local function CreateMinimapButton(theme)
 	b:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
 	b.icon = icon
+	b.dotBg = dotBg
 	b.dot = dot
 	b.dotPulse = MakePulseAnim(dot, 0.25, 1.0, 0.55)
 	minimapBtn = b
@@ -3117,9 +3168,14 @@ function NS:InitUI()
 
 	dockMonitor:SetScript("OnUpdate", function(_, elapsed)
 		dockTick = dockTick + elapsed
-		if dockTick < 0.65 then return end
+		local interval = (lastAnyPvPShown or lastHostShown) and 0.45 or 1.25
+		if dockTick < interval then return end
 		dockTick = 0
-		WatchPvPFrames()
+		watchTicks = watchTicks + 1
+		if watchTicks >= 4 then
+			watchTicks = 0
+			WatchPvPFrames()
+		end
 
 		local dbCur = NS:EnsureDB()
 		local anchor, offX, offY = FindPvPAnchor()

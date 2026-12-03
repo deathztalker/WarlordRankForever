@@ -256,9 +256,14 @@ local function EnsureEmbedWidgets(host, ref)
 		rStatusBtn:SetScript("OnClick", ToggleDashboard)
 		if UI.AttachHoverHighlight then UI.AttachHoverHighlight(rStatusBtn, theme.glow[1], theme.glow[2], theme.glow[3], 0.10) end
 
-		local rDot = right:CreateTexture(nil, "OVERLAY")
+		local rDotBg = right:CreateTexture(nil, "OVERLAY", nil, 1)
+		rDotBg:SetSize(8, 8)
+		rDotBg:SetPoint("TOPLEFT", 7, -6)
+		UI.SetSolidColor(rDotBg, 0, 0, 0, 0.80)
+
+		local rDot = right:CreateTexture(nil, "OVERLAY", nil, 2)
 		rDot:SetSize(6, 6)
-		rDot:SetPoint("TOPLEFT", 8, -7)
+		rDot:SetPoint("CENTER", rDotBg, "CENTER", 0, 0)
 		UI.SetSolidColor(rDot, 0.42, 0.45, 0.50, 1)
 		local rDotPulse = UI.MakePulseAnim and UI.MakePulseAnim(rDot, 0.25, 1.0, 0.85) or nil
 

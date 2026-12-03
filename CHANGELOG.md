@@ -1,5 +1,14 @@
 # Changelog
 
+## v4.8.0
+- **Eliminated Floating + Embed `0.65s` Refresh Loop & Tab-Gated `RefreshUI()` (`UI.lua`):**
+  - Fixed a state mismatch between `EnsurePvPToggleButton` and `UpdateDockLayout` where floating mode + PvP Embed caused `UpdateDockLayout` and `RefreshPvPEmbed` to fire every `0.65s` even when nothing changed.
+  - Switched `dockMonitor` to adaptive intervals (`0.45s` while PvP is open, `1.25s` idle) and throttled global `WatchPvPFrames()` scans, gated `RefreshUI()` body updates strictly to the currently active/visible tab (`overview`, `history`, or `settings`), and hoisted `SetBarWithText` & `StyleAutoPill` out of `RefreshUI()` for zero per-refresh closure allocation.
+  - Stopped stuttering restarts on `weeklyPulse` when already playing.
+- **High-Craft Visual Upgrades (`UI.lua`, `EmbedPvP.lua`):**
+  - Added a gentle breathing gold pulse animation (`questPreviewPulse`) to the pending-quest bonus segment on Weekly Cap bars.
+  - Added dark high-contrast halo shadow backings behind all status dots (Overview pill, Minimap dotBg, and EmbedPvP dot), subtle alternating zebra tinting on **Recent Matches** rows, RPG corner trims on Settings' live simulation card, and semantic color-coding on Overview KPI cards (`Winrate`, `Pace`, `Mode`).
+
 ## v4.7.3
 - **Single-Pass UI Refresh Deduplication (`Scanner.lua`):**
   - Added an optional `silent` flag to `TrySyncFromMajorFactionAPI`, `TrySyncFromCurrencyAPI`, and `TrySyncFromReputationAPI` so composite calls inside `SyncCharacterPvPStats()` and `ScanPvPUI()` execute all API probes first and perform at most one unified `RefreshUI()` pass at the end instead of multiple back-to-back refreshes.
