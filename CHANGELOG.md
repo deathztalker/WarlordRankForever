@@ -1,5 +1,11 @@
 # Changelog
 
+## v4.4.2
+- **Fixed Phantom BG Wins & Corrupted Match History (`BattlegroundTracker.lua`, `Core.lua`):**
+  - Fixed a critical bug where `SafeBattlefieldWinner()` queried `C_PvP.GetActiveMatchWinner()` while a battleground was still in progress (without checking `C_PvP.IsMatchComplete()`), causing Horde matches to record instant phantom victories (`00:00–00:10`) upon zoning in and ignore real defeats.
+  - Gated `C_PvP.GetActiveMatchWinner()` strictly behind `C_PvP.IsMatchComplete()` / `Enum.PvPMatchState.Complete`, used `PVP_MATCH_COMPLETE` `arg1` directly, preferred `GetBattlefieldArenaFaction()` (supporting mercenary/cross-faction BGs), and added a 60-second same-map anti-duplicate guard in `FinishActiveMatch()`.
+  - Added `< 5s` queue-sample glitch filtering in `AddQueueSample()` and automatic one-time `historySchemaVer = 2` cleanup in `EnsureDB()` to purge corrupted `< 120s` phantom entries and `< 5s` queue glitches on load.
+
 ## v4.4.1
 - **Accurate Daily (`Today` / `Yesterday`) & Weekly (`This Week` / `Last Week`) HK Tracking (`Core.lua`, `Scanner.lua`):**
   - Replaced blind reliance on WoW Forever's zeroed `GetPVPThisWeekStats()` / `GetPVPLastWeekStats()` and volatile `GetPVPYesterdayStats()` with persistent baseline tracking anchored to live `hkLifetime` (`hkDayStartLifetime`, `hkYesterdayTracked`, `hkWeekStartLifetime`, `hkLastWeekTracked`).

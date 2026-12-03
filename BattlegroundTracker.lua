@@ -10,6 +10,8 @@ local uiTickAccum = 0
 local recalcAccum = 0
 
 local queues = {}
+local lastRecordedMatchAt = 0
+local lastRecordedMatchMap = nil
 
 local function IsAlteracValley(mapName)
 	if type(mapName) ~= "string" then return false end
@@ -20,7 +22,13 @@ local function IsAlteracValley(mapName)
 end
 
 local function PlayerWonBattlefield(winner)
-	if not NS.IsPlain(winner) or winner == nil then return nil end
+	if not NS.IsPlain(winner) or (winner ~= 0 and winner ~= 1) then return nil end
+	if type(GetBattlefieldArenaFaction) == "function" then
+		local okF, myTeam = pcall(GetBattlefieldArenaFaction)
+		if okF and NS.IsPlain(myTeam) and (myTeam == 0 or myTeam == 1) then
+			return winner == myTeam
+		end
+	end
 	local faction = UnitFactionGroup and UnitFactionGroup("player")
 	if winner == 0 then
 		return faction == "Horde"
@@ -52,14 +60,31 @@ local function SafeBattlefieldStatus(idx)
 	return status or "none", mapName
 end
 
-local function SafeBattlefieldWinner()
+local function SafeBattlefieldWinner(eventWinner)
+	if eventWinner ~= nil and NS.IsPlain(eventWinner) and (eventWinner == 0 or eventWinner == 1) then
+		return eventWinner
+	end
 	if type(GetBattlefieldWinner) == "function" then
 		local ok, w = pcall(GetBattlefieldWinner)
-		if ok and NS.IsPlain(w) and w ~= nil then return w end
-	end
-	if _G.C_PvP and type(_G.C_PvP.GetActiveMatchWinner) == "function" then
-		local ok, w = pcall(_G.C_PvP.GetActiveMatchWinner)
 		if ok and NS.IsPlain(w) and (w == 0 or w == 1) then return w end
+	end
+	if _G.C_PvP then
+		local complete = false
+		if type(_G.C_PvP.IsMatchComplete) == "function" then
+			local okC, isDone = pcall(_G.C_PvP.IsMatchComplete)
+			if okC and NS.IsPlain(isDone) and isDone == true then
+				complete = true
+			end
+		elseif type(_G.C_PvP.GetActiveMatchState) == "function" and _G.Enum and _G.Enum.PvPMatchState then
+			local okS, st = pcall(_G.C_PvP.GetActiveMatchState)
+			if okS and NS.IsPlain(st) and st == _G.Enum.PvPMatchState.Complete then
+				complete = true
+			end
+		end
+		if complete and type(_G.C_PvP.GetActiveMatchWinner) == "function" then
+			local okW, w = pcall(_G.C_PvP.GetActiveMatchWinner)
+			if okW and NS.IsPlain(w) and (w == 0 or w == 1) then return w end
+		end
 	end
 	return nil
 end
@@ -83,7 +108,7 @@ local function SafeInstanceRunSec()
 end
 
 local function FinishActiveMatch(qState, winner, now)
-	if not qState or qState.recorded then return end
+	if not qState or qState.recorded then return false end
 	qState.recorded = true
 
 	local mapName = qState.mapName or NS.L.UNKNOWN_MAP
@@ -96,15 +121,22 @@ local function FinishActiveMatch(qState, winner, now)
 		NS:Debug(string.format("AV ignorado (%s) - 0 puntos de rango (Cola: %s, BG: %s)",
 			mapName, NS.FormatMMSS(queueSec), NS.FormatMMSS(matchSec)))
 		if NS.RefreshUI then NS:RefreshUI() end
-		return
+		return false
+	end
+
+	if lastRecordedMatchMap == mapName and (now - (lastRecordedMatchAt or 0)) < 60 then
+		NS:Debug(string.format("Duplicado de BG ignorado (<60s): %s", mapName))
+		return false
 	end
 
 	local isWin = PlayerWonBattlefield(winner)
 	if isWin == nil then
 		NS:Debug(string.format("BG finalizada sin ganador claro (%s): %s", tostring(winner), mapName))
-		return
+		return false
 	end
 
+	lastRecordedMatchAt = now
+	lastRecordedMatchMap = mapName
 	local entry = NS:RecordMatch(mapName, isWin, queueSec, matchSec)
 	local db = NS:EnsureDB()
 	local L = NS.L
@@ -116,6 +148,7 @@ local function FinishActiveMatch(qState, winner, now)
 	if NS.SyncCharacterPvPStats then NS:SyncCharacterPvPStats() end
 	if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
 	if NS.ScheduleScan then NS:ScheduleScan(0.8, true) end
+	return true
 end
 
 local function UpdateTickerNeed()
@@ -144,12 +177,13 @@ local function HasNonAVActiveOrQueued()
 	return false
 end
 
-function NS:ProcessBattlefieldState(eventName)
+function NS:ProcessBattlefieldState(eventName, eventWinner)
 	self:CheckWeeklyRollover()
 	local now = GetTime()
 	local maxQ = GetQueueLimit()
-	local winner = SafeBattlefieldWinner()
+	local winner = SafeBattlefieldWinner(eventWinner)
 	local anyChanged = false
+	local recordedThisPass = false
 
 	for i = 1, maxQ do
 		local status, mapName = SafeBattlefieldStatus(i)
@@ -208,12 +242,16 @@ function NS:ProcessBattlefieldState(eventName)
 				self:Debug(string.format("[%s] BG #%d iniciada: %s (cola %s)", tostring(eventName), i, tostring(q.mapName or "?"), NS.FormatMMSS(q.queueSec)))
 			end
 			if winner ~= nil and not q.recorded then
-				FinishActiveMatch(q, winner, now)
+				if FinishActiveMatch(q, winner, now) then
+					recordedThisPass = true
+				end
 				anyChanged = true
 			end
 		else
 			if prev == "active" and not q.recorded and winner ~= nil then
-				FinishActiveMatch(q, winner, now)
+				if FinishActiveMatch(q, winner, now) then
+					recordedThisPass = true
+				end
 			end
 			if prev ~= "none" then
 				q.queueStart = nil
@@ -227,6 +265,33 @@ function NS:ProcessBattlefieldState(eventName)
 		end
 
 		q.status = status
+	end
+
+	if eventName == "PVP_MATCH_COMPLETE" and winner ~= nil and not recordedThisPass then
+		for i = 1, maxQ do
+			local q = queues[i]
+			if q and q.matchStart and not q.recorded then
+				if FinishActiveMatch(q, winner, now) then
+					recordedThisPass = true
+					anyChanged = true
+				end
+				break
+			end
+		end
+		if not recordedThisPass and type(GetInstanceInfo) == "function" then
+			local okI, instName, instType = pcall(GetInstanceInfo)
+			if okI and NS.IsPlain(instName) and NS.IsPlain(instType) and instType == "pvp" and type(instName) == "string" and instName ~= "" then
+				local fallback = {
+					mapName = instName,
+					matchStart = now - SafeInstanceRunSec(),
+					queueSec = 0,
+					recorded = false,
+				}
+				if FinishActiveMatch(fallback, winner, now) then
+					anyChanged = true
+				end
+			end
+		end
 	end
 
 	UpdateTickerNeed()
@@ -329,8 +394,9 @@ function NS:InitTracker()
 	trackerFrame:RegisterEvent("UPDATE_BATTLEFIELD_STATUS")
 	trackerFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
 	pcall(trackerFrame.RegisterEvent, trackerFrame, "PVP_MATCH_COMPLETE")
-	trackerFrame:SetScript("OnEvent", function(_, event)
-		NS:ProcessBattlefieldState(event)
+	trackerFrame:SetScript("OnEvent", function(_, event, arg1)
+		local evWinner = (event == "PVP_MATCH_COMPLETE") and arg1 or nil
+		NS:ProcessBattlefieldState(event, evWinner)
 		if event == "PLAYER_ENTERING_WORLD" then
 			if NS.SyncCharacterPvPStats then NS:SyncCharacterPvPStats() end
 			if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end

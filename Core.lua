@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "4.4.1"
+NS.VERSION = "4.4.2"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -114,6 +114,7 @@ local DEFAULTS = {
 	oneTimeCompletedQuests = {},
 	prevWeekCompletedIDs = {},
 	weeklySchemaVer = 0,
+	historySchemaVer = 0,
 	weeklyCompleted = {},
 	weeklyChatCompleted = 0,
 	weeklyChatCompletedPts = 0,
@@ -613,6 +614,35 @@ function NS:EnsureDB()
 		end
 		self:MarkWeeklyDirty()
 	end
+	if (self.db.historySchemaVer or 0) < 2 then
+		self.db.historySchemaVer = 2
+		local cleanHist = {}
+		local lastKeptMap, lastKeptTime = nil, 0
+		for i = 1, #(self.db.history or {}) do
+			local h = self.db.history[i]
+			if type(h) == "table" then
+				local mSec = tonumber(h.matchSec) or 0
+				local tStamp = tonumber(h.time) or 0
+				local mapName = tostring(h.map or "")
+				local isDup = (lastKeptMap == mapName and tStamp > 0 and lastKeptTime > 0 and math.abs(tStamp - lastKeptTime) < 60)
+				if mSec >= 120 and not isDup then
+					table.insert(cleanHist, h)
+					lastKeptMap = mapName
+					lastKeptTime = tStamp
+				end
+			end
+		end
+		self.db.history = cleanHist
+
+		local cleanSamples = {}
+		for i = 1, #(self.db.queueSamples or {}) do
+			local s = tonumber(self.db.queueSamples[i])
+			if s and s >= 5 and s <= 7200 then
+				table.insert(cleanSamples, s)
+			end
+		end
+		self.db.queueSamples = cleanSamples
+	end
 	dbInitialized = true
 	return self.db
 end
@@ -627,7 +657,7 @@ end
 
 function NS:AddQueueSample(sec, mapName)
 	sec = tonumber(sec)
-	if not sec or sec <= 0 or sec > 7200 then return end
+	if not sec or sec < 5 or sec > 7200 then return end
 	if IsAVName(mapName) then return end
 	local db = self:EnsureDB()
 	table.insert(db.queueSamples, math.floor(sec + 0.5))
