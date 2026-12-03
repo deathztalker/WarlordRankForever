@@ -582,9 +582,18 @@ local function MakeStepperRow(parent, yOff, labelText, theme, onDelta, onToggleA
 	if row.EnableMouseWheel then row:EnableMouseWheel(true) end
 	AttachHoverHighlight(row, theme.glow[1], theme.glow[2], theme.glow[3], 0.06)
 
+	local function refreshTipIfOwned()
+		if GameTooltip and GameTooltip:IsOwned(row) and onTooltip then
+			onTooltip(row)
+		end
+	end
+
 	local plus = MakeFlatButton(row, 20, 18, "+", theme)
 	plus:SetPoint("RIGHT", 0, 0)
-	plus:SetScript("OnClick", function() onDelta(1, IsShiftKeyDown and IsShiftKeyDown()) end)
+	plus:SetScript("OnClick", function()
+		onDelta(1, IsShiftKeyDown and IsShiftKeyDown())
+		refreshTipIfOwned()
+	end)
 
 	local val = MakeText(row, "GameFontHighlightSmall", "CENTER")
 	val:SetPoint("RIGHT", plus, "LEFT", -3, 0)
@@ -593,12 +602,18 @@ local function MakeStepperRow(parent, yOff, labelText, theme, onDelta, onToggleA
 
 	local minus = MakeFlatButton(row, 20, 18, "-", theme)
 	minus:SetPoint("RIGHT", val, "LEFT", -3, 0)
-	minus:SetScript("OnClick", function() onDelta(-1, IsShiftKeyDown and IsShiftKeyDown()) end)
+	minus:SetScript("OnClick", function()
+		onDelta(-1, IsShiftKeyDown and IsShiftKeyDown())
+		refreshTipIfOwned()
+	end)
 
 	local autoBtn = MakeFlatButton(row, 38, 18, NS.L.QUESTS_AUTO, theme)
 	autoBtn:SetPoint("RIGHT", minus, "LEFT", -4, 0)
 	if onToggleAuto then
-		autoBtn:SetScript("OnClick", onToggleAuto)
+		autoBtn:SetScript("OnClick", function()
+			onToggleAuto()
+			refreshTipIfOwned()
+		end)
 	end
 
 	local lbl = MakeText(row, "GameFontHighlightSmall", "LEFT")
@@ -609,6 +624,7 @@ local function MakeStepperRow(parent, yOff, labelText, theme, onDelta, onToggleA
 
 	row:SetScript("OnMouseWheel", function(_, delta)
 		onDelta(delta > 0 and 1 or -1, IsShiftKeyDown and IsShiftKeyDown())
+		refreshTipIfOwned()
 	end)
 	if onTooltip then
 		local function showTip() onTooltip(row) end
@@ -883,6 +899,17 @@ function NS:UpdateLiveStatusLine()
 			if ui.statusPulse then ui.statusPulse:Stop(); ui.statusDot:SetAlpha(1) end
 			local bd = self:GetTheme().border
 			SetBackdropBorder(ui.statusPill, bd[1], bd[2], bd[3], 0.55)
+		end
+	end
+
+	if ui.collapseBtn and ui.collapseBtn.text then
+		if NS.db and NS.db.collapsed then
+			if state == "confirm" then ui.collapseBtn.text:SetTextColor(1.0, 0.84, 0.22)
+			elseif state == "active" then ui.collapseBtn.text:SetTextColor(0.98, 0.42, 0.34)
+			elseif state == "queued" then ui.collapseBtn.text:SetTextColor(0.40, 0.85, 1.0)
+			else ui.collapseBtn.text:SetTextColor(0.92, 0.94, 0.98) end
+		else
+			ui.collapseBtn.text:SetTextColor(0.92, 0.94, 0.98)
 		end
 	end
 
@@ -1864,6 +1891,13 @@ local function BuildSettingsTab(parent, theme, db)
 	if questRow.EnableMouseWheel then questRow:EnableMouseWheel(true) end
 	AttachHoverHighlight(questRow, theme.glow[1], theme.glow[2], theme.glow[3], 0.06)
 
+	local showQuestTip
+	local function refreshQuestTipIfOwned()
+		if GameTooltip and GameTooltip:IsOwned(questRow) and showQuestTip then
+			showQuestTip()
+		end
+	end
+
 	local questSubBtn = CreateFrame("Button", nil, questRow)
 	questSubBtn:SetPoint("RIGHT", 0, 0)
 	questSubBtn:SetSize(56, 18)
@@ -1882,6 +1916,7 @@ local function BuildSettingsTab(parent, theme, db)
 			db.pendingQuests = 1
 		end
 		NS:RefreshUI()
+		refreshQuestTipIfOwned()
 	end)
 
 	local questSub = MakeText(questSubBtn, "GameFontHighlightSmall", "RIGHT")
@@ -1895,6 +1930,7 @@ local function BuildSettingsTab(parent, theme, db)
 		db.autoQuests = false
 		db.pendingQuests = NS.Clamp((db.pendingQuests or 0) + 1, 0, 10)
 		NS:RefreshUI()
+		refreshQuestTipIfOwned()
 	end)
 
 	local questVal = MakeText(questRow, "GameFontNormalSmall", "CENTER")
@@ -1908,14 +1944,19 @@ local function BuildSettingsTab(parent, theme, db)
 		db.autoQuests = false
 		db.pendingQuests = NS.Clamp((db.pendingQuests or 0) - 1, 0, 10)
 		NS:RefreshUI()
+		refreshQuestTipIfOwned()
 	end)
 
 	local qAutoBtn = MakeFlatButton(questRow, 38, 18, L.QUESTS_AUTO, theme)
 	qAutoBtn:SetPoint("RIGHT", qMinus, "LEFT", -4, 0)
 	qAutoBtn:SetScript("OnClick", function()
 		db.autoQuests = not db.autoQuests
-		if db.autoQuests and NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
-		NS:RefreshUI()
+		if db.autoQuests and NS.ScanWeeklyPvPQuests then
+			NS:ScanWeeklyPvPQuests()
+		else
+			NS:RefreshUI()
+		end
+		refreshQuestTipIfOwned()
 	end)
 
 	local questLbl = MakeText(questRow, "GameFontHighlightSmall", "LEFT")
@@ -1928,8 +1969,9 @@ local function BuildSettingsTab(parent, theme, db)
 		db.autoQuests = false
 		db.pendingQuests = NS.Clamp((db.pendingQuests or 0) + (delta > 0 and 1 or -1), 0, 10)
 		NS:RefreshUI()
+		refreshQuestTipIfOwned()
 	end)
-	local function showQuestTip()
+	showQuestTip = function()
 		if not GameTooltip then return end
 		local Lc = NS.L
 		local stCur = NS:ComputeStats()
@@ -2950,17 +2992,7 @@ local function CreateMinimapButton(theme)
 	b:SetScript("OnClick", function(_, mouseBtn)
 		local db = NS:EnsureDB()
 		if mouseBtn == "RightButton" then
-			if NS.SyncCharacterPvPStats then NS:SyncCharacterPvPStats() end
-			if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
-			if NS.ScanPvPUI then
-				local ok = NS:ScanPvPUI(true)
-				if ok then
-					NS.Print(string.format("%s R%d (%d/%d) | Total %d/%d (+%d cap)",
-						NS.L.SCAN_OK, db.rankNumber or 0, db.rankCurrent or 0, db.rankMax or 0, db.totalPoints or 0, db.weeklyCap or 0, db.weeklyCapIncrease or 0))
-				else
-					NS.Print(NS.L.SCAN_NONE)
-				end
-			end
+			if NS.RunFullSync then NS:RunFullSync(true, true) end
 		elseif IsShiftKeyDown and IsShiftKeyDown() then
 			db.docked = not db.docked
 			db.shown = true
@@ -3001,15 +3033,32 @@ function NS:InitUI()
 	AddCornerAccents(f, 0.82, 0.66, 0.28, 0.85, 7)
 	if f.SetClipsChildren then f:SetClipsChildren(true) end
 
-	-- Fade-in suave al abrir
+	-- Fade-in suave al abrir y pausa de crestPulse al ocultar
+	local crestPulse = nil
 	if f.CreateAnimationGroup then
 		local fadeIn = f:CreateAnimationGroup()
 		local alphaAnim = fadeIn:CreateAnimation("Alpha")
 		alphaAnim:SetFromAlpha(0.15)
 		alphaAnim:SetToAlpha(1.0)
 		alphaAnim:SetDuration(0.14)
-		f:SetScript("OnShow", function() fadeIn:Play() end)
+		f:SetScript("OnShow", function()
+			fadeIn:Play()
+			if crestPulse and not (crestPulse.IsPlaying and crestPulse:IsPlaying()) then
+				crestPulse:Play()
+			end
+		end)
+	else
+		f:SetScript("OnShow", function()
+			if crestPulse and not (crestPulse.IsPlaying and crestPulse:IsPlaying()) then
+				crestPulse:Play()
+			end
+		end)
 	end
+	f:SetScript("OnHide", function()
+		if crestPulse and crestPulse.IsPlaying and crestPulse:IsPlaying() then
+			crestPulse:Stop()
+		end
+	end)
 
 	f:SetScript("OnDragStart", function(selfFrame)
 		if not db.docked then selfFrame:StartMoving() end
@@ -3053,8 +3102,8 @@ function NS:InitUI()
 	crestFrame:SetSize(32, 32)
 	crestFrame:SetPoint("TOPLEFT", 9, -9)
 	crestHalo:SetPoint("CENTER", crestFrame, "CENTER", 0, 0)
-	local crestPulse = MakePulseAnim(crestHalo, 0.14, 0.36, 2.2)
-	if crestPulse then crestPulse:Play() end
+	crestPulse = MakePulseAnim(crestHalo, 0.14, 0.36, 2.2)
+	if crestPulse and f:IsShown() then crestPulse:Play() end
 	ApplyCardBackdrop(crestFrame, { 0.04, 0.04, 0.07, 0.96 }, { 0.015, 0.015, 0.03, 0.98 }, { 0.74, 0.58, 0.24 }, 0.95)
 	AddCornerAccents(crestFrame, 1.0, 0.84, 0.34, 0.90, 4)
 
@@ -3076,9 +3125,14 @@ function NS:InitUI()
 	crestFlash:Hide()
 	local crestFlashAnim = MakeFlashAnim(crestFlash, 0.65, 0.65)
 
-	local factionDot = crestFrame:CreateTexture(nil, "OVERLAY")
+	local factionDotBg = crestFrame:CreateTexture(nil, "OVERLAY", nil, 1)
+	factionDotBg:SetSize(9, 9)
+	factionDotBg:SetPoint("BOTTOMRIGHT", 0, 0)
+	SetSolidColor(factionDotBg, 0, 0, 0, 0.80)
+
+	local factionDot = crestFrame:CreateTexture(nil, "OVERLAY", nil, 2)
 	factionDot:SetSize(7, 7)
-	factionDot:SetPoint("BOTTOMRIGHT", -1, 1)
+	factionDot:SetPoint("CENTER", factionDotBg, "CENTER", 0, 0)
 	SetSolidColor(factionDot, fc[1], fc[2], fc[3], 1)
 
 	-- Controles de cabecera
@@ -3133,12 +3187,7 @@ function NS:InitUI()
 	scanBtn:SetPoint("RIGHT", dockBtn, "LEFT", -3, 0)
 	scanBtn:SetScript("OnClick", function()
 		if ui.crestFlash then TriggerFlash(ui.crestFlash, ui.crestFlashAnim) end
-		if NS.SyncCharacterPvPStats then NS:SyncCharacterPvPStats() end
-		if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
-		if NS.ScanPvPUI then
-			local ok = NS:ScanPvPUI(true)
-			if not ok then NS.Print(NS.L.SCAN_NONE) end
-		end
+		if NS.RunFullSync then NS:RunFullSync(false, true) end
 	end)
 	scanBtn:SetScript("OnEnter", function(btn)
 		if not GameTooltip then return end
@@ -3291,7 +3340,6 @@ function NS:InitUI()
 	CreateMinimapButton(theme)
 	self:UpdateDockLayout()
 	self:RefreshUI()
-	self:UpdateMinimapButton()
 
 	dockMonitor:SetScript("OnUpdate", function(_, elapsed)
 		dockTick = dockTick + elapsed
@@ -3327,12 +3375,7 @@ end
 function _G.WarlordRank_OnAddonCompartmentClick(_, buttonName)
 	local db = NS:EnsureDB()
 	if buttonName == "RightButton" then
-		if NS.SyncCharacterPvPStats then NS:SyncCharacterPvPStats() end
-		if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
-		if NS.ScanPvPUI then
-			local ok = NS:ScanPvPUI(true)
-			if not ok then NS.Print(NS.L.SCAN_NONE) end
-		end
+		if NS.RunFullSync then NS:RunFullSync(false, true) end
 	elseif IsShiftKeyDown and IsShiftKeyDown() then
 		db.docked = not db.docked
 		db.shown = true

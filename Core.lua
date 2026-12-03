@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "4.8.3"
+NS.VERSION = "4.8.4"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -422,7 +422,7 @@ end
 -- Detecta titulos de misiones unicas de temporada / catch-up (ej. Field of Honor: Week 1..10)
 function NS.IsOneTimeSeasonalQuestTitle(title)
 	if type(title) ~= "string" or title == "" then return false end
-	local low = string.lower(title)
+	local low = string.lower(NS.FoldLatin and NS.FoldLatin(title) or title)
 	if string.find(low, "week%s*%d+")
 		or string.find(low, "semana%s*%d+")
 		or string.find(low, "woche%s*%d+")
@@ -2015,15 +2015,8 @@ SlashCmdList["WARLORDRANK"] = function(msg)
 		if NS.RefreshUI then NS:RefreshUI() end
 		NS.Print(L.DOCK_OFF)
 	elseif cmd == "scan" then
-		if NS.SyncCharacterPvPStats then NS:SyncCharacterPvPStats() end
-		if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
-		if NS.ScanPvPUI then
-			local found = NS:ScanPvPUI(true)
-			if found then
-				NS.Print(string.format("%s R%d (%d/%d), Total %d/%d (+%d cap)", L.SCAN_OK, db.rankNumber or 0, db.rankCurrent or 0, db.rankMax or 0, db.totalPoints or 0, db.weeklyCap or 0, db.weeklyCapIncrease or 0))
-			else
-				NS.Print(L.SCAN_NONE)
-			end
+		if NS.RunFullSync then
+			NS:RunFullSync(true, true)
 		end
 	elseif cmd == "dump" then
 		if NS.DumpPvPUI then NS:DumpPvPUI() end

@@ -375,19 +375,7 @@ local function EnsureEmbedWidgets(host, ref)
 		local syncBtn = UI.MakeFlatButton(right, 42, 18, L.SYNC_BTN, theme)
 		syncBtn:SetPoint("LEFT", panelBtn, "RIGHT", 4, 0)
 		syncBtn:SetScript("OnClick", function()
-			local db = NS:EnsureDB()
-			local Lc = NS.L
-			if NS.SyncCharacterPvPStats then NS:SyncCharacterPvPStats() end
-			if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
-			if NS.ScanPvPUI then
-				local ok = NS:ScanPvPUI(true)
-				if ok then
-					NS.Print(string.format("%s R%d (%d/%d) | Total %d/%d",
-						Lc.SCAN_OK, db.rankNumber or 0, db.rankCurrent or 0, db.rankMax or 0, db.totalPoints or 0, db.weeklyCap or 0))
-				else
-					NS.Print(Lc.SCAN_NONE)
-				end
-			end
+			if NS.RunFullSync then NS:RunFullSync(true, true) end
 		end)
 		syncBtn:SetScript("OnEnter", function(btn)
 			if not GameTooltip then return end

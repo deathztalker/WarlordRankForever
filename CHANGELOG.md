@@ -1,5 +1,14 @@
 # Changelog
 
+## v4.8.4
+- **Unified Single-Pass Full Sync & Zero-Alloc Quest Scanning (`Scanner.lua`, `Core.lua`, `UI.lua`, `EmbedPvP.lua`):**
+  - Added optional `silent` mode to `SyncCharacterPvPStats` & `ScanWeeklyPvPQuests` and introduced `NS:RunFullSync(printOk, printNone)`, consolidating all manual sync entry points (`/wr scan`, header `[S]`, Minimap right-click, Addon Compartment right-click, and EmbedPvP `Sync`) as well as login/quest events into a single unified UI refresh pass.
+  - Replaced per-frame closures in `ScanFrameForRankPoints` with zero-allocation helpers `HandleRegionsForPts` and `HandleChildrenForPts`, added an early-exit in `InspectOpenQuestRewards` for quests with already verified point values, and added `NS.FoldLatin` accent folding to `NS.IsOneTimeSeasonalQuestTitle`.
+- **Live Settings Tooltips, Crest Pulse Lifecycle & Visual Polish (`UI.lua`):**
+  - **Settings** tooltips (`questRow` and all stat steppers) now refresh live while scrolling the mouse wheel or clicking `+/-`, `Auto/Man`, or quest point toggles.
+  - Automatically pauses `crestPulse` when `WarlordRankFrame` is hidden (`OnHide`) and resumes it cleanly on `OnShow`.
+  - Added dark contrast backing `factionDotBg` behind `crestFrame`'s `factionDot`, live state tinting on the header collapse button (`collapseBtn`) when collapsed (`confirm` gold / `active` coral / `queued` cyan), and clean `(0)` manual quest bonus formatting in Settings.
+
 ## v4.8.3
 - **UI & Embed Refresh Deduplication + Animation/Texture Caching (`UI.lua`, `EmbedPvP.lua`):**
   - Passed precomputed stats from `RefreshUI()` directly into `RefreshPvPEmbed(st)` and eliminated redundant `RefreshUI()` / `RefreshPvPEmbed()` / `RaiseEmbedLevels()` chains in `UpdateDockLayout()`, `HookWatchTarget()`, `ToggleDashboard()`, `OpenHistoryTab()`, and weekly quest click handlers.

@@ -509,7 +509,7 @@ function NS:TrySyncFromMajorFactionAPI(silent)
 	return changed, true
 end
 
-function NS:SyncCharacterPvPStats()
+function NS:SyncCharacterPvPStats(silent)
 	local db = self:EnsureDB()
 	local mfChanged, mfActive = self:TrySyncFromMajorFactionAPI(true)
 	local changed = mfChanged and true or false
@@ -750,9 +750,10 @@ function NS:SyncCharacterPvPStats()
 		changed = true
 	end
 
-	if changed and self.RefreshUI then
+	if changed and not silent and self.RefreshUI then
 		self:RefreshUI()
 	end
+	return changed
 end
 
 -- Sonda directa a C_CurrencyInfo (WoW Forever puede exponer puntos de rango como moneda)
@@ -1172,20 +1173,24 @@ local function ScanChildrenForPts(best, ...)
 	return best
 end
 
+local function HandleRegionsForPts(best, ok, ...)
+	if not ok then return best end
+	return ScanRegionsForPts(best, ...)
+end
+
+local function HandleChildrenForPts(best, ok, ...)
+	if not ok then return best end
+	return ScanChildrenForPts(best, ...)
+end
+
 ScanFrameForRankPoints = function(root)
 	if not SafeIsShown(root) then return nil end
 	local best = nil
 	if root.GetRegions then
-		local ok, res = pcall(function()
-			return ScanRegionsForPts(best, root:GetRegions())
-		end)
-		if ok and res then best = res end
+		best = HandleRegionsForPts(best, pcall(root.GetRegions, root))
 	end
 	if root.GetChildren then
-		local ok, res = pcall(function()
-			return ScanChildrenForPts(best, root:GetChildren())
-		end)
-		if ok and res then best = res end
+		best = HandleChildrenForPts(best, pcall(root.GetChildren, root))
 	end
 	return best
 end
@@ -1201,6 +1206,12 @@ function NS:InspectOpenQuestRewards()
 		if okS and self.IsPlain(val) then qid = tonumber(val) end
 	end
 
+	local db = self:EnsureDB()
+	if qid and qid > 0 and db.knownWeeklyQuests and db.knownWeeklyQuests[qid] then
+		local _, _, alreadyVer = NS.GetKnownQuestMeta(db.knownWeeklyQuests[qid])
+		if alreadyVer then return end
+	end
+
 	local title = nil
 	if type(_G.GetTitleText) == "function" then
 		local okT, val = pcall(_G.GetTitleText)
@@ -1212,7 +1223,6 @@ function NS:InspectOpenQuestRewards()
 	end
 
 	local pts = nil
-	local db = self:EnsureDB()
 	if type(_G.GetNumRewardCurrencies) == "function" and type(_G.GetQuestCurrencyInfo) == "function" then
 		local okN, numCur = pcall(_G.GetNumRewardCurrencies, qid)
 		if okN and self.IsPlain(numCur) and type(numCur) == "number" and numCur > 0 then
@@ -1348,7 +1358,7 @@ local function ExtractQuestProgress(questIdx, isComplete, questID)
 end
 
 -- Escanea misiones semanales activas, completadas (por ID conocido) y separa misiones unicas/catch-up post-reset
-function NS:ScanWeeklyPvPQuests()
+function NS:ScanWeeklyPvPQuests(silent)
 	self:CheckWeeklyRollover()
 	local db = self:EnsureDB()
 	db.oneTimeCompletedQuests = db.oneTimeCompletedQuests or {}
@@ -1501,7 +1511,7 @@ function NS:ScanWeeklyPvPQuests()
 	end
 
 	self:MarkWeeklyDirty()
-	if self.RefreshUI then
+	if not silent and self.RefreshUI then
 		self:RefreshUI()
 	end
 end
@@ -1977,6 +1987,25 @@ function NS:ScanPvPUI(forceFull)
 	return hasPoints or apiChanged
 end
 
+function NS:RunFullSync(printOk, printNone)
+	local db = self:EnsureDB()
+	local L = self.L
+	self:SyncCharacterPvPStats(true)
+	self:ScanWeeklyPvPQuests(true)
+	local ok = self:ScanPvPUI(true)
+	if not ok and self.RefreshUI then
+		self:RefreshUI()
+	end
+	if ok and printOk then
+		NS.Print(string.format("%s R%d (%d/%d) | Total %d/%d (+%d cap)",
+			L.SCAN_OK, db.rankNumber or 0, db.rankCurrent or 0, db.rankMax or 0,
+			db.totalPoints or 0, db.weeklyCap or 0, db.weeklyCapIncrease or 0))
+	elseif not ok and printNone then
+		NS.Print(L.SCAN_NONE)
+	end
+	return ok
+end
+
 function NS:DumpPvPUI()
 	local db = self:EnsureDB()
 	self.Print(string.format("Dump PvP: R%d (%d/%d | maxRank=%d | ver=%s) | Total %d/%d",
@@ -2093,8 +2122,8 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 			lastChatGainEvent = event
 			autoFullScanAttempts = 0
 			NS:AddChatPoints(pts)
-			NS:SyncCharacterPvPStats()
-			local anyUp = NS:TrySyncFromCurrencyAPI(true)
+			local anyUp = NS:SyncCharacterPvPStats(true) and true or false
+			if NS:TrySyncFromCurrencyAPI(true) then anyUp = true end
 			local mfChanged, mfActive = NS:TrySyncFromMajorFactionAPI(true)
 			if mfChanged then anyUp = true end
 			if not mfActive and NS:TrySyncFromReputationAPI(true) then
@@ -2121,8 +2150,8 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 		if event == "PLAYER_PVP_RANK_CHANGED" or event == "UPDATE_BATTLEFIELD_SCORE" then
 			autoFullScanAttempts = 0
 		end
-		NS:SyncCharacterPvPStats()
-		local anyUp = NS:TrySyncFromCurrencyAPI(true)
+		local anyUp = NS:SyncCharacterPvPStats(true) and true or false
+		if NS:TrySyncFromCurrencyAPI(true) then anyUp = true end
 		if NS:TrySyncFromReputationAPI(true) then anyUp = true end
 		if anyUp and NS.RefreshUI then NS:RefreshUI() end
 		if IsPvPFrameShown() then NS:ScheduleScan(0.2, true) end
@@ -2130,11 +2159,11 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 		NS:TrySyncFromMajorFactionAPI()
 	elseif event == "PLAYER_ENTERING_WORLD" then
 		NS:DetectHolidayBonusBG()
-		local anyUp = NS:TrySyncFromMajorFactionAPI(true)
-		if NS:TrySyncFromCurrencyAPI(true) then anyUp = true end
-		NS:SyncCharacterPvPStats()
-		NS:ScanWeeklyPvPQuests()
-		if anyUp and NS.RefreshUI then NS:RefreshUI() end
+		NS:TrySyncFromMajorFactionAPI(true)
+		NS:TrySyncFromCurrencyAPI(true)
+		NS:SyncCharacterPvPStats(true)
+		NS:ScanWeeklyPvPQuests(true)
+		if NS.RefreshUI then NS:RefreshUI() end
 	elseif event == "ADDON_LOADED" then
 		if arg1 == "Blizzard_PVPUI" or arg1 == "Blizzard_HonorFrame" then
 			HookKnownPvPRoots()
@@ -2183,10 +2212,10 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 				NS:RecordWeeklyQuestTurnIn(qid, matchedTitle, matchedPts, matchedVer)
 			end
 		end
-		NS:ScanWeeklyPvPQuests()
-		local anyUp = NS:TrySyncFromCurrencyAPI(true)
-		if NS:TrySyncFromReputationAPI(true) then anyUp = true end
-		if anyUp and NS.RefreshUI then NS:RefreshUI() end
+		NS:ScanWeeklyPvPQuests(true)
+		NS:TrySyncFromCurrencyAPI(true)
+		NS:TrySyncFromReputationAPI(true)
+		if NS.RefreshUI then NS:RefreshUI() end
 		if IsPvPFrameShown() then NS:ScheduleScan(0.3, true) end
 	elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_ACCEPTED" or event == "QUEST_REMOVED" then
 		NS:ScanWeeklyPvPQuests()
@@ -2199,10 +2228,10 @@ function NS:InitScanner()
 
 	self:DetectHolidayBonusBG()
 	self:TrySyncFromMajorFactionAPI(true)
-	self:SyncCharacterPvPStats()
+	self:SyncCharacterPvPStats(true)
 	self:TrySyncFromCurrencyAPI(true)
 	self:TrySyncFromReputationAPI(true)
-	self:ScanWeeklyPvPQuests()
+	self:ScanWeeklyPvPQuests(true)
 	HookKnownPvPRoots()
 
 	if type(_G.TogglePVPFrame) == "function" then
@@ -2244,8 +2273,8 @@ function NS:InitScanner()
 			if pendingDelay <= 0 then
 				pendingDelay = nil
 				HookKnownPvPRoots()
-				NS:SyncCharacterPvPStats()
-				NS:ScanWeeklyPvPQuests()
+				NS:SyncCharacterPvPStats(true)
+				NS:ScanWeeklyPvPQuests(true)
 				NS:ScanPvPUI(false)
 			end
 		end
@@ -2254,7 +2283,7 @@ function NS:InitScanner()
 			if followUpDelay <= 0 then
 				followUpDelay = nil
 				HookKnownPvPRoots()
-				NS:SyncCharacterPvPStats()
+				NS:SyncCharacterPvPStats(true)
 				NS:ScanPvPUI(false)
 			end
 		end
