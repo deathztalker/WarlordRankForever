@@ -9,6 +9,8 @@ local embedHost = nil
 local embedRef = nil
 local wasEmbedShown = false
 local lastEmbedState = nil
+local lastEmbedStatusVal = nil
+local lastEmbedSessionKey = nil
 local lastEmbedLocale = nil
 local lastEmbedRefW = nil
 local lastEmbedWide = nil
@@ -135,6 +137,19 @@ local function ToggleDashboard()
 	if isOpen and NS.RefreshUI then NS:RefreshUI() end
 end
 
+local function OpenOverviewTab()
+	local db = NS:EnsureDB()
+	local wasShown = (NS.frame and NS.frame:IsShown()) and true or false
+	db.activeTab = "overview"
+	db.collapsed = false
+	db.shown = true
+	if db.docked and not (NS.HasVisiblePvPAnchor and NS:HasVisiblePvPAnchor()) then
+		db.docked = false
+	end
+	if NS.UpdateDockLayout then NS:UpdateDockLayout() end
+	if wasShown and NS.RefreshUI then NS:RefreshUI() end
+end
+
 local function OpenHistoryTab()
 	local db = NS:EnsureDB()
 	local wasShown = (NS.frame and NS.frame:IsShown()) and true or false
@@ -157,6 +172,17 @@ local function EnsureEmbedWidgets(host, ref)
 	if not embedRoot then
 		embedRoot = CreateFrame("Frame", "WarlordRankPvPEmbed", host)
 		embedRoot:EnableMouse(false)
+		embedRoot:SetScript("OnHide", function()
+			lastEmbedState = nil
+			lastEmbedStatusVal = nil
+			lastEmbedSessionKey = nil
+			if emb.rDotPulse and emb.rDotPulse.IsPlaying and emb.rDotPulse:IsPlaying() then
+				emb.rDotPulse:Stop()
+			end
+			if emb.barCap and emb.barCap.questPreviewPulse and emb.barCap.questPreviewPulse.IsPlaying and emb.barCap.questPreviewPulse:IsPlaying() then
+				emb.barCap.questPreviewPulse:Stop()
+			end
+		end)
 		NS.embedFrame = embedRoot
 
 		-- Tarjeta izquierda (debajo de "Puntos de rango"): Siguiente Rango, Cap Semanal y Meta R14 + HK Totales + telemetria
@@ -184,13 +210,7 @@ local function EnsureEmbedWidgets(host, ref)
 				if NS.PrintRankTable then NS:PrintRankTable() end
 				return
 			end
-			local dbCur = NS:EnsureDB()
-			dbCur.activeTab = "overview"
-			dbCur.collapsed = false
-			dbCur.shown = true
-			if dbCur.docked and not (NS.HasVisiblePvPAnchor and NS:HasVisiblePvPAnchor()) then dbCur.docked = false end
-			if NS.UpdateDockLayout then NS:UpdateDockLayout() end
-			if NS.RefreshUI then NS:RefreshUI() end
+			OpenOverviewTab()
 		end)
 
 		local lDotBg = lTitleBtn:CreateTexture(nil, "OVERLAY", nil, 1)
@@ -231,18 +251,27 @@ local function EnsureEmbedWidgets(host, ref)
 		barRank:EnableMouse(true)
 		barRank:SetScript("OnEnter", function(bh) if UI.ShowProgressTooltip then UI.ShowProgressTooltip(bh, "rank") end end)
 		barRank:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+		barRank:SetScript("OnMouseUp", function()
+			if IsShiftKeyDown and IsShiftKeyDown() and NS.PrintRankTable then
+				NS:PrintRankTable()
+			else
+				OpenOverviewTab()
+			end
+		end)
 		if UI.AttachHoverHighlight then UI.AttachHoverHighlight(barRank, 1.0, 0.92, 0.65, 0.06) end
 
 		local barCap = UI.MakeProgressBar(left, -37, L.WEEKLY_CAP, ac[1], ac[2], ac[3], theme, false, true)
 		barCap:EnableMouse(true)
 		barCap:SetScript("OnEnter", function(bh) if UI.ShowProgressTooltip then UI.ShowProgressTooltip(bh, "cap") end end)
 		barCap:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+		barCap:SetScript("OnMouseUp", OpenOverviewTab)
 		if UI.AttachHoverHighlight then UI.AttachHoverHighlight(barCap, 1.0, 0.92, 0.65, 0.06) end
 
 		local barR14 = UI.MakeProgressBar(left, -58, L.R14_GOAL, fc[1], fc[2], fc[3], theme, false, true)
 		barR14:EnableMouse(true)
 		barR14:SetScript("OnEnter", function(bh) if UI.ShowProgressTooltip then UI.ShowProgressTooltip(bh, "r14") end end)
 		barR14:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+		barR14:SetScript("OnMouseUp", OpenOverviewTab)
 		if UI.AttachHoverHighlight then UI.AttachHoverHighlight(barR14, 1.0, 0.92, 0.65, 0.06) end
 
 		local lStatsBtn = CreateFrame("Button", nil, left)
@@ -501,6 +530,8 @@ function NS:ApplyEmbedLocale()
 	if not embedRoot then return end
 	local L = self.L
 	lastEmbedLocale = self.activeLocale
+	lastEmbedStatusVal = nil
+	lastEmbedSessionKey = nil
 	if emb.barRank and emb.barRank.label then emb.barRank.label:SetText(L.NEXT_RANK) end
 	if emb.barCap and emb.barCap.label   then emb.barCap.label:SetText(L.WEEKLY_CAP) end
 	if emb.barR14 and emb.barR14.label   then emb.barR14.label:SetText(L.R14_GOAL) end
@@ -538,26 +569,34 @@ function NS:UpdatePvPEmbedStatus()
 		state, mapName, elapsed, queuedCount = self:GetLivePrimaryStatus()
 	end
 
+	local textVal, dr, dg, dbCol, tr, tg, tb
 	if state == "active" then
-		UI.SetSolidColor(emb.rDot, 0.96, 0.30, 0.24, 1)
-		emb.rStatus:SetTextColor(0.98, 0.42, 0.34)
-		emb.rStatus:SetText(string.format(L.EMB_ACTIVE, mapName, NS.FormatMMSS(elapsed)))
+		dr, dg, dbCol = 0.96, 0.30, 0.24
+		tr, tg, tb = 0.98, 0.42, 0.34
+		textVal = string.format(L.EMB_ACTIVE, mapName, NS.FormatMMSS(elapsed))
 	elseif state == "confirm" then
-		UI.SetSolidColor(emb.rDot, 1.0, 0.82, 0.18, 1)
-		emb.rStatus:SetTextColor(1.0, 0.84, 0.22)
-		emb.rStatus:SetText(string.format(L.EMB_POP, mapName, NS.FormatMMSS(elapsed)))
+		dr, dg, dbCol = 1.0, 0.82, 0.18
+		tr, tg, tb = 1.0, 0.84, 0.22
+		textVal = string.format(L.EMB_POP, mapName, NS.FormatMMSS(elapsed))
 	elseif state == "queued" then
-		UI.SetSolidColor(emb.rDot, 0.25, 0.80, 1.0, 1)
-		emb.rStatus:SetTextColor(0.40, 0.85, 1.0)
+		dr, dg, dbCol = 0.25, 0.80, 1.0
+		tr, tg, tb = 0.40, 0.85, 1.0
 		if (queuedCount or 1) > 1 then
-			emb.rStatus:SetText(string.format(L.EMB_QUEUED_MULTI, queuedCount, mapName, NS.FormatMMSS(elapsed)))
+			textVal = string.format(L.EMB_QUEUED_MULTI, queuedCount, mapName, NS.FormatMMSS(elapsed))
 		else
-			emb.rStatus:SetText(string.format(L.EMB_QUEUED, mapName, NS.FormatMMSS(elapsed)))
+			textVal = string.format(L.EMB_QUEUED, mapName, NS.FormatMMSS(elapsed))
 		end
 	else
-		UI.SetSolidColor(emb.rDot, 0.42, 0.45, 0.50, 1)
-		emb.rStatus:SetTextColor(0.68, 0.70, 0.75)
-		emb.rStatus:SetText(L.IDLE_STATUS)
+		dr, dg, dbCol = 0.42, 0.45, 0.50
+		tr, tg, tb = 0.68, 0.70, 0.75
+		textVal = L.IDLE_STATUS
+	end
+
+	if lastEmbedState ~= state or lastEmbedStatusVal ~= textVal then
+		lastEmbedStatusVal = textVal
+		UI.SetSolidColor(emb.rDot, dr, dg, dbCol, 1)
+		emb.rStatus:SetTextColor(tr, tg, tb)
+		emb.rStatus:SetText(textVal)
 	end
 
 	if lastEmbedState ~= state then
@@ -581,8 +620,12 @@ function NS:UpdatePvPEmbedStatus()
 
 	local ses = self.session or { wins = 0, losses = 0, pts = 0 }
 	local ptsVal = ses.pts or 0
-	local ptsText = (ptsVal > 0) and string.format("|cffffcc33+%d%s|r", ptsVal, L.PTS_SHORT or "p") or string.format("+%d%s", ptsVal, L.PTS_SHORT or "p")
-	emb.rSession:SetText(string.format("%d%s-%d%s (%s)", ses.wins or 0, L.W_SHORT, ses.losses or 0, L.L_SHORT, ptsText))
+	local sesKey = string.format("%d:%d:%d", ses.wins or 0, ses.losses or 0, ptsVal)
+	if lastEmbedSessionKey ~= sesKey then
+		lastEmbedSessionKey = sesKey
+		local ptsText = (ptsVal > 0) and string.format("|cffffcc33+%d%s|r", ptsVal, L.PTS_SHORT or "p") or string.format("+%d%s", ptsVal, L.PTS_SHORT or "p")
+		emb.rSession:SetText(string.format("%d%s-%d%s (%s)", ses.wins or 0, L.W_SHORT, ses.losses or 0, L.L_SHORT, ptsText))
+	end
 end
 
 function NS:RefreshPvPEmbed(precomputedStats)
@@ -651,14 +694,14 @@ function NS:RefreshPvPEmbed(precomputedStats)
 	else
 		local rankPct = self.Clamp(st.rankCur / math.max(1, st.rankMax), 0, 1) * 100
 		local rankEta = st.nextRank.net > 0 and string.format("~%d %s", st.nextRank.bgs, L.BG_SHORT) or "|cff44ee66OK|r"
-		emb.barRank.value:SetText(string.format("%d/%d (%.1f%%) · %s", st.rankCur, st.rankMax, rankPct, rankEta))
+		emb.barRank.value:SetText(string.format("%s/%s (%.1f%%) · %s", NS.FormatNumber(st.rankCur), NS.FormatNumber(st.rankMax), rankPct, rankEta))
 		UI.SetBarTarget(emb.barRank, st.rankCur, st.rankMax, false)
 		UI.SetBarFillGradient(emb.barRank, 0.92, 0.66, 0.16)
 	end
 
 	local capPct = self.Clamp(st.totalPts / math.max(1, st.weeklyCap), 0, 1) * 100
 	local capEta = st.cap.net > 0 and string.format("~%d %s", st.cap.bgs, L.BG_SHORT) or "|cff44ee66OK|r"
-	emb.barCap.value:SetText(string.format("%d/%d (%.1f%%) · %s", st.totalPts, st.weeklyCap, capPct, capEta))
+	emb.barCap.value:SetText(string.format("%s/%s (%.1f%%) · %s", NS.FormatNumber(st.totalPts), NS.FormatNumber(st.weeklyCap), capPct, capEta))
 	UI.SetBarTarget(emb.barCap, st.totalPts, st.weeklyCap, false)
 	if UI.SetBarQuestPreview then UI.SetBarQuestPreview(emb.barCap, st.totalPts, st.questBonus, st.weeklyCap) end
 	if st.isCapped then
@@ -669,7 +712,7 @@ function NS:RefreshPvPEmbed(precomputedStats)
 
 	local r14Pct = self.Clamp(st.totalPts / math.max(1, st.r14Target), 0, 1) * 100
 	local r14Eta = st.r14.net > 0 and string.format("~%d %s", st.r14.bgs, L.BG_SHORT) or "|cff44ee66R14|r"
-	emb.barR14.value:SetText(string.format("%d/%d (%.1f%%) · %s", st.totalPts, st.r14Target, r14Pct, r14Eta))
+	emb.barR14.value:SetText(string.format("%s/%s (%.1f%%) · %s", NS.FormatNumber(st.totalPts), NS.FormatNumber(st.r14Target), r14Pct, r14Eta))
 	UI.SetBarTarget(emb.barR14, st.totalPts, st.r14Target, false)
 	if st.isR14 then
 		UI.SetBarFillGradient(emb.barR14, 1.0, 0.82, 0.22)

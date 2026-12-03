@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "4.9.2"
+NS.VERSION = "4.9.3"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -1974,6 +1974,21 @@ function NS:ComputeStats()
 	}
 end
 
+function NS:PrintRankTable()
+	local db = self:EnsureDB()
+	local L = self.L
+	self.Print(L.RANK_TABLE_HDR)
+	local cum = 0
+	for i = 1, #self.RANK_TABLE do
+		local row = self.RANK_TABLE[i]
+		local req = self:GetExpectedRankMax(i - 1)
+		cum = cum + req
+		local curTag = ((db.rankNumber or 0) == (i - 1)) and " |cff44ee66<--|r" or ""
+		local wkStr = string.format(L.WEEK_NUM_SHORT, row.week)
+		self.Print(string.format(L.RANK_TABLE_ROW, row.rank, req, self.FormatNumber(cum), wkStr, curTag))
+	end
+end
+
 function NS:ShareSummary(channel)
 	local db = self:EnsureDB()
 	local L = self.L
@@ -2041,16 +2056,7 @@ SlashCmdList["WARLORDRANK"] = function(msg)
 			end
 		end
 	elseif cmd == "ranks" or cmd == "rangos" then
-		NS.Print(L.RANK_TABLE_HDR)
-		local cum = 0
-		for i = 1, #NS.RANK_TABLE do
-			local row = NS.RANK_TABLE[i]
-			local req = NS:GetExpectedRankMax(i - 1)
-			cum = cum + req
-			local curTag = ((db.rankNumber or 0) == (i - 1)) and " |cff44ee66<--|r" or ""
-			local wkStr = string.format(L.WEEK_NUM_SHORT, row.week)
-			NS.Print(string.format(L.RANK_TABLE_ROW, row.rank, req, NS.FormatNumber(cum), wkStr, curTag))
-		end
+		NS:PrintRankTable()
 	elseif cmd == "about" or cmd == "credits" or cmd == "creditos" then
 		NS.Print(string.format(L.ABOUT_FMT, NS.VERSION, NS.AUTHOR, NS.BATTLETAG, NS.CHARACTER_CREDIT, NS.GITHUB_URL))
 	elseif cmd == "lang" or cmd == "idioma" or cmd == "language" then

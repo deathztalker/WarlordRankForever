@@ -1,5 +1,15 @@
 # Changelog
 
+## v4.9.3
+- **Fixed `Shift+Click` Rank Table Printing & Shared Helper (`Core.lua`, `EmbedPvP.lua`, `UI.lua`):**
+  - Implemented `NS:PrintRankTable()` cleanly in `Core.lua` (fixing `Shift+Click` on `lTitleBtn` in `EmbedPvP.lua` and reusing it from `/wr ranks`, `crestFrame`, and progress bars).
+- **Consistent Formatted Point Counters & Interactive Progress Bars (`UI.lua`, `EmbedPvP.lua`):**
+  - Applied `NS.FormatNumber()` across all progress bars (`SetBarWithText`, `EmbedPvP`), progress tooltips (`ShowProgressTooltip`), main tooltip (`ShowTooltip`), and minimap tooltip (`ShowMinimapTooltip`) for clean `10,200` / `24,750` readability.
+  - Upgraded `ShowMinimapTooltip` with persistent **Today BG W-L (+pts)** and color-coded **Cap Pace Needed (`Xh/d`)**, and made progress bars clickable in both the dashboard (Settings) and PvP embed (Overview, or `Shift+Click` for rank table).
+- **Zero-Churn Status Caching & Animation Lifecycle (`UI.lua`, `EmbedPvP.lua`):**
+  - Added `lastStatusTextVal`, `lastSessionKey`, `lastEmbedStatusVal`, and `lastEmbedSessionKey` so unchanged idle ticks skip redundant `SetText`/`SetSolidColor` calls.
+  - Automatically stops `questPreviewPulse`, `weeklyPulse`, `statusPulse`, and `rDotPulse` whenever the dashboard or Blizzard PvP embed is hidden, and resumes cleanly when shown.
+
 ## v4.9.2
 - **Fixed PvP Embed Right Card Missing on First Open (`EmbedPvP.lua`, `UI.lua`):**
   - Fixed a race condition where Blizzard's PvP frame (`PVPRankFrame` / `CharacterFrame`) could fire `OnShow` before finishing its width expansion (`~338px -> ~590px`), leaving the PvP embed locked in compact mode (right card hidden until closing and reopening the PvP window).
