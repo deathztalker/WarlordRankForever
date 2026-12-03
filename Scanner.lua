@@ -327,7 +327,7 @@ local function HookKnownPvPRoots()
 	end
 end
 
-function NS:TrySyncFromMajorFactionAPI()
+function NS:TrySyncFromMajorFactionAPI(silent)
 	if not self.GetMajorFactionRankInfo then return false, false end
 	local level, earned, need = self:GetMajorFactionRankInfo()
 	if level == nil then return false, false end
@@ -408,7 +408,7 @@ function NS:TrySyncFromMajorFactionAPI()
 		self:Debug(string.format("Sync MajorFaction %d: R%d %s (%d/%d) | Total %d",
 			self.RANK_FACTION_ID or 2800, db.rankNumber or 0, tostring(db.rankName or ""),
 			db.rankCurrent or 0, db.rankMax or 0, db.totalPoints or 0))
-		if self.RefreshUI then self:RefreshUI() end
+		if not silent and self.RefreshUI then self:RefreshUI() end
 	end
 
 	return changed, true
@@ -416,7 +416,7 @@ end
 
 function NS:SyncCharacterPvPStats()
 	local db = self:EnsureDB()
-	local mfChanged, mfActive = self:TrySyncFromMajorFactionAPI()
+	local mfChanged, mfActive = self:TrySyncFromMajorFactionAPI(true)
 	local changed = mfChanged and true or false
 	local oldRank = db.rankNumber or 0
 	local rankChanged = false
@@ -661,7 +661,7 @@ function NS:SyncCharacterPvPStats()
 end
 
 -- Sonda directa a C_CurrencyInfo (WoW Forever puede exponer puntos de rango como moneda)
-function NS:TrySyncFromCurrencyAPI()
+function NS:TrySyncFromCurrencyAPI(silent)
 	if not _G.C_CurrencyInfo then return false end
 	local db = self:EnsureDB()
 	local updated = false
@@ -705,7 +705,7 @@ function NS:TrySyncFromCurrencyAPI()
 	if db.rankCurrencyID and type(_G.C_CurrencyInfo.GetCurrencyInfo) == "function" then
 		local ok, info = pcall(_G.C_CurrencyInfo.GetCurrencyInfo, db.rankCurrencyID)
 		if ok and applyCurrencyInfo(info, db.rankCurrencyID) then
-			if updated and self.RefreshUI then self:RefreshUI() end
+			if updated and not silent and self.RefreshUI then self:RefreshUI() end
 			return updated
 		end
 	end
@@ -732,12 +732,12 @@ function NS:TrySyncFromCurrencyAPI()
 		end
 	end
 
-	if updated and self.RefreshUI then self:RefreshUI() end
+	if updated and not silent and self.RefreshUI then self:RefreshUI() end
 	return updated
 end
 
 -- Sonda segura a Faction ID 2800 ("Puntos de rango JcJ") via API de Friendship (usando umbrales para evitar offset -750)
-function NS:TrySyncFromReputationAPI()
+function NS:TrySyncFromReputationAPI(silent)
 	local db = self:EnsureDB()
 	local fid = self.RANK_FACTION_ID or 2800
 	local standing, reacMin, nextThresh = nil, nil, nil
@@ -805,7 +805,7 @@ function NS:TrySyncFromReputationAPI()
 	if updated then
 		db.lastScanAt = nowSec
 		self:Debug(string.format("Sync Faction %d (umbrales): Total %d (R%d %d/%d)", fid, db.totalPoints or 0, db.rankNumber or 0, db.rankCurrent or 0, db.rankMax or 0))
-		if self.RefreshUI then self:RefreshUI() end
+		if not silent and self.RefreshUI then self:RefreshUI() end
 	end
 	return updated
 end
@@ -1808,12 +1808,12 @@ end
 
 function NS:ScanPvPUI(forceFull)
 	local db = self:EnsureDB()
-	local apiChanged = self:TrySyncFromCurrencyAPI()
-	local mfChanged, mfActive = self:TrySyncFromMajorFactionAPI()
+	local apiChanged = self:TrySyncFromCurrencyAPI(true)
+	local mfChanged, mfActive = self:TrySyncFromMajorFactionAPI(true)
 	if mfChanged then
 		apiChanged = true
 	end
-	if not mfActive and self:TrySyncFromReputationAPI() then
+	if not mfActive and self:TrySyncFromReputationAPI(true) then
 		apiChanged = true
 	end
 
@@ -1822,7 +1822,7 @@ function NS:ScanPvPUI(forceFull)
 	local gotTotal, gotRankPts, changed = ExtractFromStrings(db)
 
 	if gotTotal and (gotRankPts or mfActive) and not forceFull then
-		if mfActive then self:TrySyncFromMajorFactionAPI() end
+		if mfActive then self:TrySyncFromMajorFactionAPI(true) end
 		ResetScanBuffers()
 		if (changed or apiChanged) and self.RefreshUI then self:RefreshUI() end
 		return true
@@ -1843,7 +1843,7 @@ function NS:ScanPvPUI(forceFull)
 		end
 	end
 
-	if mfActive and self:TrySyncFromMajorFactionAPI() then
+	if mfActive and self:TrySyncFromMajorFactionAPI(true) then
 		apiChanged = true
 	end
 

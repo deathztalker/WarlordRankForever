@@ -1,5 +1,11 @@
 # Changelog
 
+## v4.7.3
+- **Single-Pass UI Refresh Deduplication (`Scanner.lua`):**
+  - Added an optional `silent` flag to `TrySyncFromMajorFactionAPI`, `TrySyncFromCurrencyAPI`, and `TrySyncFromReputationAPI` so composite calls inside `SyncCharacterPvPStats()` and `ScanPvPUI()` execute all API probes first and perform at most one unified `RefreshUI()` pass at the end instead of multiple back-to-back refreshes.
+- **Documentation Sync (`README.md`, `WarlordRank.toc`, `CHANGELOG.md`):**
+  - Updated `README.md` (English & Spanish) to reflect all `v4.5.0–v4.7.3` capabilities including living UI polish, per-quest 500p/750p/1000p+ detection, golden Quest-Bonus bar projection, scrollable History/Maps, single-match delete, and per-metric Settings simulation.
+
 ## v4.7.2
 - **First-Match Bonus/Normal History Reconciliation (`Core.lua`):**
   - Updated `AddChatPoints` so when Weekly Bonus activates or ends and `RecordMatch` logs just ahead of `CHAT_MSG_COMBAT_FACTION_CHANGE`, the newly recorded match entry in `db.history` automatically reconciles `pts` (`+150p` / `+35p` vs `+100p` / `+25p`) and `bonus` flag as well as total points.
