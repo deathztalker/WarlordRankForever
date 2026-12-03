@@ -4,7 +4,7 @@
 
 # WarlordRank Forever
 
-![Version](https://img.shields.io/badge/version-4.9.0-cc2222)
+![Version](https://img.shields.io/badge/version-4.9.1-cc2222)
 ![Interface](https://img.shields.io/badge/WoW_Forever-16001%20%7C%2030300-f2b705)
 ![Languages](https://img.shields.io/badge/languages-7-2ea44f)
 ![License](https://img.shields.io/badge/license-MIT-blue)
@@ -18,12 +18,12 @@
 ## Features (English)
 
 - **Native In-PvP Embedding:** Adds two sleek cards at the bottom of Blizzard's PvP frame showing:
-  - **Left card:** Live animated progress bars with glow sparks and golden pending-quest bonus projection for **Next Rank**, **Weekly Cap**, and **Rank 14 Goal**, weekly quest status, interactive WR/Queue/BG summary, and **Lifetime / Today / Weekly HKs** + **Highest Rank**.
-  - **Right card:** Live BG/Queue timer dot with interactive hover telemetry, current session (`W-L`, `+pts`), points/hour pace, Lifetime/Today/Yesterday/Weekly HK breakdown, weekly cap increase (`+1800/wk`), and quick buttons (`Norm/Bonus`, `Panel >`, `Sync`).
+  - **Left card:** Clickable header title revealing the **14-Rank Progression Roadmap**, live animated progress bars with glow sparks and golden pending-quest bonus projection for **Next Rank**, **Weekly Cap**, and **Rank 14 Goal**, weekly quest status, interactive WR/Queue/BG summary, and **Lifetime / Today / Weekly HKs** + **Highest Rank**.
+  - **Right card:** Live BG/Queue timer dot with interactive hover telemetry, current session (`W-L`, `+pts`), persistent **Today & This Week BG summaries**, points/hour pace, Lifetime/Today/Yesterday/Weekly HK breakdown, weekly cap increase (`+1800/wk`), and quick buttons (`Norm/Bonus` with Right-click auto-restore, `Panel >`, `Sync`).
 - **Modern 3-Tab Dashboard (`/wr`):**
-  1. **Overview:** Live queue/BG pill with pop pulse alert, `Next Rank` / `Weekly Cap` / `Rank 14` Lerp bars with golden quest-bonus overlay & pace-to-cap check, automatic weekly quest point detection (`500p`, `750p`, `1000p+`), interactive 2x2 KPI grid, Career HK bar, and clickable ETA projections (`BGs`, `Hours`, `Days`).
-  2. **History & Career:** Full career HK summary (`Lifetime`, `Today`, `Yesterday`, `This Week`, `Last Week`, `Highest Rank`, `Total BGs`, `PvP Playtime`) with accurate daily/weekly rollovers, scrollable **Map Breakdown** with rich hover stats, scrollable **Recent Matches** with `Shift+Right-click` individual deletion & full **Clear History**, plus chat summary sharing.
-  3. **Settings:** Normal (`100/25`) vs. Weekly Bonus (`150/35`) auto-detection, independent per-metric `Auto` / `Man` overrides (Winrate, Queue, Match, Hours/day) with `0.5m` / `0.5h` steps, mouse-wheel & `Shift+Click` fast adjust, clickable manual quest points (`500/750/1000`), **Live Simulation Preview**, In-PvP Embed toggle, Minimap Icon toggle, and live **Language switcher**.
+  1. **Overview:** Interactive **14-Rank Progression Roadmap** on the rank emblem (with **Rank-Up!** & **Weekly Cap Reached!** chat + flash celebrations), live queue/BG pill with persistent daily/weekly BG summaries & pop pulse alert, `Next Rank` / `Weekly Cap` / `Rank 14` Lerp bars with golden quest-bonus overlay & pace-to-cap check, automatic weekly quest point detection (`500p`, `750p`, `1000p+`), interactive 2x2 KPI grid, Career HK bar, and clickable ETA projections (`BGs`, `Hours`, `Days`).
+  2. **History & Career:** Full career HK summary (`Lifetime`, `Today`, `Yesterday`, `This Week`, `Last Week`, `Highest Rank`, `Total BGs`, `PvP Playtime`) with accurate daily/weekly rollovers, scrollable & **clickable Map Breakdown** (tracks active Bonus BG, bonus match count, and filters Recent Matches on click with a one-click `[x] Filter` clear chip), scrollable **Recent Matches** (Right-click to toggle Normal `100/25` vs. Bonus `150/35`, `Shift+Right-click` individual deletion, full **Clear History**, and gold bonus accents), plus chat summary sharing.
+  3. **Settings:** Automatic Weekly Bonus BG & split-payout (`+100/+50` win, `+25/+10` loss) detection alongside Normal (`100/25`) vs. Bonus (`150/35`), independent per-metric `Auto` / `Man` overrides (Winrate, Queue, Match, Hours/day) with `0.5m` / `0.5h` steps, mouse-wheel & `Shift+Click` fast adjust, clickable manual quest points (`500/750/1000`), **Live Simulation Preview**, In-PvP Embed toggle, Minimap Icon toggle, and live **Language switcher**.
 - **7-Language Support (Live Switch + Multilingual Auto-Sync):**
   - **English** (`enUS`/`enGB`), **Español** (`esES`/`esMX`), **Português** (`ptBR`), **Deutsch** (`deDE`), **Français** (`frFR`), **Русский** (`ruRU`), **简体中文** (`zhCN`).
   - Automatically follows your game client locale (`Auto`) or switches instantly without `/reload`.
@@ -87,9 +87,9 @@
 
 ### Características principales
 - **Integrado en Jugador contra Jugador:**
-  - **Tarjeta izquierda:** Barras animadas con destellos y segmento dorado de misiones pendientes en **Siguiente Rango**, **Cap Semanal** y **Meta Rango 14**, resumen interactivo de winrate y cola/BG, y **HK Totales / Hoy / Semana** + **Máximo Rango**.
-  - **Tarjeta derecha:** Estado y cronómetro en vivo con tooltip interactivo, sesión actual, ritmo (`pts/h`), desglose de **HK Totales / Hoy / Ayer / Semana**, aumento semanal del cap y botones rápidos (`Norm/Bono`, `Panel >`, `Sync`).
-- **Panel Completo en 3 Pestañas (`/wr`):** Resumen con proyección interactiva en BGs/horas/días y ritmo necesario pre-reset; Historial con tarjeta de carrera PvP + **Rendimiento por Mapa** y **Últimas Partidas** desplazables con rueda del ratón (`Shift+Clic der` para borrar una partida); y Ajustes con controles independientes `Auto`/`Man`, rueda del ratón, **vista previa de simulación en vivo** y selector de idioma.
+  - **Tarjeta izquierda:** Título interactivo con **Hoja de ruta de 14 Rangos**, barras animadas con destellos y segmento dorado de misiones pendientes en **Siguiente Rango**, **Cap Semanal** y **Meta Rango 14**, resumen interactivo de winrate y cola/BG, y **HK Totales / Hoy / Semana** + **Máximo Rango**.
+  - **Tarjeta derecha:** Estado y cronómetro en vivo con tooltip interactivo, sesión actual, ritmo (`pts/h`), desglose de **HK Totales / Hoy / Ayer / Semana**, aumento semanal del cap y botones rápidos (`Norm/Bono` con clic derecho para restaurar auto, `Panel >`, `Sync`).
+- **Panel Completo en 3 Pestañas (`/wr`):** Resumen con hoja de ruta de 14 rangos, resumen diario/semanal persistente de BGs, alertas visuales al subir de rango o alcanzar el cap semanal, proyección interactiva en BGs/horas/días y ritmo necesario pre-reset; Historial con tarjeta de carrera PvP + **Rendimiento por Mapa** interactivo (detecta BG con bono, cuenta partidas con bono y filtra **Últimas Partidas** al hacer clic con botón `[x]` para limpiar filtro) y partidas desplazables con rueda del ratón (`Clic der` alterna Normal/Bono, `Shift+Clic der` borra una partida); y Ajustes con auto-detección de **BG con Bono Semanal** (incluidos pagos divididos), controles independientes `Auto`/`Man`, rueda del ratón, **vista previa de simulación en vivo** y selector de idioma.
 - **Multidioma real (7 idiomas):** Español, English, Português, Deutsch, Français, Русский y 简体中文.
 
 ---

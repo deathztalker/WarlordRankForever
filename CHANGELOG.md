@@ -1,5 +1,17 @@
 # Changelog
 
+## v4.9.1
+- **Persistent Today & This Week BG Grind Summaries (`Core.lua`, `UI.lua`):**
+  - `ComputeStats()` now aggregates **Today** (`todayWins`, `todayLosses`, `todayPts`, `todayPlaySec`) and **This Week** (`weekWins`, `weekLosses`, `weekPts`) BG performance + points from saved timestamps in `db.history` during its existing single loop (zero per-match `date()` allocations).
+  - Displayed inside both the Overview status pill tooltip (`ShowStatusTooltip`) and the Career HK tooltip (`ShowHKTooltip`) so daily and weekly BG records survive `/reload` and relogs.
+- **Native 14-Rank Roadmap in Blizzard PvP Embed (`EmbedPvP.lua`, `UI.lua`):**
+  - Exported `UI.ShowRankRoadmapTooltip(anchorFrame, anchorDir)` and made the `WarlordRank Forever` title header on the left PvP embed card interactive (`lTitleBtn`): hover previews the full color-coded 14-Rank Progression Roadmap directly inside Blizzard's PvP frame, Left-click opens the dashboard Overview, and `Shift+Click` prints the table in chat.
+- **History Filter Clear Chip & Per-Map Bonus Counter (`UI.lua`, `Core.lua`, `Locale.lua`):**
+  - Added `[x]` interactive clear chip (`matchCountBtn`) to the gold active map filter counter in History so players can clear `historyMapFilter` in one click.
+  - Added per-map `bonusCnt` tracking and localized `TT_MAP_BONUS_CNT` across all 7 languages (`257/257` key parity) inside **Map Breakdown** tooltips.
+- **Documentation Sync (`README.md`, `WarlordRank.toc`):**
+  - Updated English and Spanish feature lists in `README.md` to cover `v4.8.x–v4.9.1` improvements cleanly.
+
 ## v4.9.0
 - **Interactive 14-Rank Progression Roadmap (`UI.lua`, `Locale.lua`):**
   - Hovering the Rank Crest emblem in the header now reveals a color-coded **14-Rank Progression Roadmap (24,750 pts)** showing each rank's requirement, cumulative threshold, target week, completed ranks (`[OK]`), your current next target (`>` with exact remaining points), and ranks reachable inside your current Weekly Cap.

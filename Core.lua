@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "4.9.0"
+NS.VERSION = "4.9.1"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -1784,17 +1784,46 @@ function NS:ComputeStats()
 	local mSum, mCount = 0, 0
 	local byMap = {}
 
+	local nowTs = (time and time()) or WEEKLY_RESET_EPOCH
+	local todayStartTs = math.max(0, nowTs - 86400)
+	if type(date) == "function" then
+		local okDt, dt = pcall(date, "*t", nowTs)
+		if okDt and type(dt) == "table" then
+			todayStartTs = nowTs - ((dt.hour or 0) * 3600 + (dt.min or 0) * 60 + (dt.sec or 0))
+		end
+	end
+	local weekStartTs = ((tonumber(db.weekResetAt) or 0) > WEEK_SEC) and (db.weekResetAt - WEEK_SEC)
+		or math.max(0, nowTs + (weekly.secUntilReset or WEEK_SEC) - WEEK_SEC)
+	local todayKey = (type(date) == "function" and date("%Y-%m-%d", nowTs)) or "today"
+	local todayPlaySec = (type(db.dailyPlaySec) == "table" and tonumber(db.dailyPlaySec[todayKey])) or 0
+	local todayWins, todayLosses, todayPts = 0, 0, 0
+	local weekWins, weekLosses, weekPts = 0, 0, 0
+
 	for i = 1, totalMatches do
 		local h = history[i]
 		if type(h) == "table" then
 			local mName = h.map or self.L.UNKNOWN_MAP
 			local mStat = byMap[mName]
 			if not mStat then
-				mStat = { wins = 0, losses = 0, total = 0, matchSum = 0, matchCnt = 0, queueSum = 0, queueCnt = 0, ptsSum = 0 }
+				mStat = { wins = 0, losses = 0, total = 0, bonusCnt = 0, matchSum = 0, matchCnt = 0, queueSum = 0, queueCnt = 0, ptsSum = 0 }
 				byMap[mName] = mStat
 			end
+			local hPts = tonumber(h.pts) or 0
 			mStat.total = mStat.total + 1
-			mStat.ptsSum = mStat.ptsSum + (tonumber(h.pts) or 0)
+			mStat.ptsSum = mStat.ptsSum + hPts
+			if h.bonus then
+				mStat.bonusCnt = mStat.bonusCnt + 1
+			end
+
+			local hTs = tonumber(h.time) or 0
+			if hTs >= todayStartTs then
+				if h.win then todayWins = todayWins + 1 else todayLosses = todayLosses + 1 end
+				todayPts = todayPts + hPts
+			end
+			if hTs >= weekStartTs then
+				if h.win then weekWins = weekWins + 1 else weekLosses = weekLosses + 1 end
+				weekPts = weekPts + hPts
+			end
 
 			if h.win then
 				wins = wins + 1
@@ -1912,6 +1941,8 @@ function NS:ComputeStats()
 
 	return {
 		wins = wins, losses = losses, totalMatches = totalMatches, queueSamples = qsCount,
+		todayWins = todayWins, todayLosses = todayLosses, todayPts = todayPts, todayPlaySec = todayPlaySec,
+		weekWins = weekWins, weekLosses = weekLosses, weekPts = weekPts,
 		byMap = byMap, realWR = realWR, realQueueMin = realQueueMin, realMatchMin = realMatchMin,
 		hasRealWR = hasRealWR, hasRealQueue = hasRealQueue, hasRealMatch = hasRealMatch,
 		autoWR = autoWR, autoQueue = autoQueue, autoMatch = autoMatch,

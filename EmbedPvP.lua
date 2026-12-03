@@ -132,17 +132,39 @@ local function EnsureEmbedWidgets(host, ref)
 		leftTopTrim:SetHeight(2)
 		UI.ApplyGradient(leftTopTrim, "HORIZONTAL", ac[1], ac[2], ac[3], 0.85, 0.96, 0.78, 0.28, 0.85)
 
-		local lDotBg = left:CreateTexture(nil, "OVERLAY", nil, 1)
+		local lTitleBtn = CreateFrame("Button", nil, left)
+		lTitleBtn:SetPoint("TOPLEFT", 5, -2)
+		lTitleBtn:SetSize(136, 14)
+		if UI.AttachHoverHighlight then UI.AttachHoverHighlight(lTitleBtn, 1.0, 0.88, 0.35, 0.14) end
+		lTitleBtn:SetScript("OnEnter", function(b)
+			if UI.ShowRankRoadmapTooltip then UI.ShowRankRoadmapTooltip(b, "ANCHOR_TOP") end
+		end)
+		lTitleBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+		lTitleBtn:SetScript("OnClick", function()
+			if IsShiftKeyDown and IsShiftKeyDown() then
+				if NS.PrintRankTable then NS:PrintRankTable() end
+				return
+			end
+			local dbCur = NS:EnsureDB()
+			dbCur.activeTab = "overview"
+			dbCur.collapsed = false
+			dbCur.shown = true
+			if dbCur.docked and not (NS.HasVisiblePvPAnchor and NS:HasVisiblePvPAnchor()) then dbCur.docked = false end
+			if NS.UpdateDockLayout then NS:UpdateDockLayout() end
+			if NS.RefreshUI then NS:RefreshUI() end
+		end)
+
+		local lDotBg = lTitleBtn:CreateTexture(nil, "OVERLAY", nil, 1)
 		lDotBg:SetSize(8, 8)
-		lDotBg:SetPoint("TOPLEFT", 7, -5)
+		lDotBg:SetPoint("LEFT", 2, 0)
 		UI.SetSolidColor(lDotBg, 0, 0, 0, 0.78)
 
-		local lDot = left:CreateTexture(nil, "OVERLAY", nil, 2)
+		local lDot = lTitleBtn:CreateTexture(nil, "OVERLAY", nil, 2)
 		lDot:SetSize(6, 6)
 		lDot:SetPoint("CENTER", lDotBg, "CENTER", 0, 0)
 		UI.SetSolidColor(lDot, ac[1], ac[2], ac[3], 1)
 
-		local lTitle = UI.MakeText(left, "GameFontHighlightSmall", "LEFT")
+		local lTitle = UI.MakeText(lTitleBtn, "GameFontHighlightSmall", "LEFT")
 		lTitle:SetPoint("LEFT", lDotBg, "RIGHT", 4, 0)
 		lTitle:SetText("|cff" .. theme.classHex .. "Warlord|r|cffffcc33Rank|r |cff55ccffForever|r")
 
@@ -163,7 +185,7 @@ local function EnsureEmbedWidgets(host, ref)
 
 		local lReset = UI.MakeText(left, "GameFontHighlightSmall", "RIGHT")
 		lReset:SetPoint("TOPRIGHT", -8, -4)
-		lReset:SetPoint("LEFT", lTitle, "RIGHT", 6, 0)
+		lReset:SetPoint("LEFT", lTitleBtn, "RIGHT", 4, 0)
 		lReset:SetTextColor(0.70, 0.74, 0.82)
 
 		local barRank = UI.MakeProgressBar(left, -16, L.NEXT_RANK, 0.92, 0.66, 0.16, theme, false, true)
@@ -388,6 +410,7 @@ local function EnsureEmbedWidgets(host, ref)
 		syncBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
 		emb.left = left
+		emb.lTitleBtn = lTitleBtn
 		emb.lCompactBtn = lCompactBtn
 		emb.lReset = lReset
 		emb.barRank = barRank
@@ -415,7 +438,7 @@ local function EnsureEmbedWidgets(host, ref)
 		emb.modeBtn = modeBtn
 		emb.panelBtn = panelBtn
 		emb.syncBtn = syncBtn
-		emb.buttons = { lCompactBtn, wBtn, lHKBtn, lStatsBtn, rStatusBtn, rHKBtn, modeBtn, panelBtn, syncBtn }
+		emb.buttons = { lTitleBtn, lCompactBtn, wBtn, lHKBtn, lStatsBtn, rStatusBtn, rHKBtn, modeBtn, panelBtn, syncBtn }
 	end
 
 	if embedHost ~= host and not (_G.InCombatLockdown and _G.InCombatLockdown()) then

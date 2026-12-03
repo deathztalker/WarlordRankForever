@@ -971,6 +971,13 @@ local function ShowHKTooltip(anchorFrame, anchorDir)
 		or L.NO_RANK_TAG
 	GameTooltip:AddDoubleLine(L.HIGHEST_RANK, maxRankStr, 0.8, 0.8, 0.8, 1.0, 0.84, 0.28)
 	GameTooltip:AddDoubleLine(L.CAREER_BGS, string.format("%d%s - %d%s (%.0f%%)", st.wins, L.W_SHORT, st.losses, L.L_SHORT, st.wrPct), 0.8, 0.8, 0.8, 0.95, 0.95, 0.95)
+	local pShort = L.PTS_SHORT or "p"
+	if ((st.todayWins or 0) + (st.todayLosses or 0)) > 0 then
+		GameTooltip:AddDoubleLine("  " .. L.HK_TODAY, string.format("%d%s-%d%s (+%d%s)", st.todayWins, L.W_SHORT, st.todayLosses, L.L_SHORT, st.todayPts or 0, pShort), 0.72, 0.76, 0.84, 0.45, 0.90, 1.0)
+	end
+	if ((st.weekWins or 0) + (st.weekLosses or 0)) > 0 then
+		GameTooltip:AddDoubleLine("  " .. L.HK_WEEK, string.format("%d%s-%d%s (+%d%s)", st.weekWins, L.W_SHORT, st.weekLosses, L.L_SHORT, st.weekPts or 0, pShort), 0.72, 0.76, 0.84, 0.45, 0.92, 0.58)
+	end
 	if (st.totalPlaySec or 0) > 0 then
 		GameTooltip:AddDoubleLine(L.CAREER_PLAYTIME, string.format("%s (%d%s)", NS.FormatHours(st.totalPlaySec / 3600), st.activeDays or 0, L.DAY_SHORT or "d"), 0.8, 0.8, 0.8, 0.65, 0.85, 1.0)
 	end
@@ -1141,7 +1148,15 @@ local function ShowStatusTooltip(pill)
 	local streakStr = (streak > 0 and ("|cff44ee66" .. string.format(L.STREAK_WIN_FMT, streak) .. "|r"))
 		or (streak < 0 and ("|cffff5555" .. string.format(L.STREAK_LOSS_FMT, math.abs(streak)) .. "|r"))
 		or "-"
-	GameTooltip:AddDoubleLine(L.TT_CUR_SESSION, string.format("%d%s-%d%s (+%d%s)", ses.wins or 0, L.W_SHORT, ses.losses or 0, L.L_SHORT, ses.pts or 0, L.PTS_SHORT or "p"), 0.8, 0.8, 0.8, 1, 1, 1)
+	local pShort = L.PTS_SHORT or "p"
+	GameTooltip:AddDoubleLine(L.TT_CUR_SESSION, string.format("%d%s-%d%s (+%d%s)", ses.wins or 0, L.W_SHORT, ses.losses or 0, L.L_SHORT, ses.pts or 0, pShort), 0.8, 0.8, 0.8, 1, 1, 1)
+	if ((st.todayWins or 0) + (st.todayLosses or 0)) > 0 then
+		local tTime = ((st.todayPlaySec or 0) >= 60) and (" · " .. NS.FormatHours(st.todayPlaySec / 3600)) or ""
+		GameTooltip:AddDoubleLine(L.HK_TODAY, string.format("%d%s-%d%s (+%d%s)%s", st.todayWins, L.W_SHORT, st.todayLosses, L.L_SHORT, st.todayPts or 0, pShort, tTime), 0.8, 0.8, 0.8, 0.45, 0.90, 1.0)
+	end
+	if ((st.weekWins or 0) + (st.weekLosses or 0)) > 0 then
+		GameTooltip:AddDoubleLine(L.HK_WEEK, string.format("%d%s-%d%s (+%d%s)", st.weekWins, L.W_SHORT, st.weekLosses, L.L_SHORT, st.weekPts or 0, pShort), 0.8, 0.8, 0.8, 0.45, 0.92, 0.58)
+	end
 	GameTooltip:AddDoubleLine(L.TT_STREAK_PACE, string.format("%s · %s", streakStr, st.sessionPtsPerHour and string.format("%.0f/h", st.sessionPtsPerHour) or L.NO_DATA_TAG), 0.8, 0.8, 0.8, 1, 1, 1)
 	GameTooltip:AddDoubleLine(L.TT_AVERAGES, string.format("%s %.1fm · %s %.1fm", L.QUEUE, st.queueMin, L.MATCH, st.matchMin), 0.8, 0.8, 0.8, 0.78, 0.88, 1.0)
 	GameTooltip:Show()
@@ -1486,6 +1501,9 @@ local function ShowMapTooltip(row)
 	GameTooltip:AddDoubleLine(L.TT_AVG_QUEUE, qStr, 0.8, 0.8, 0.8, 0.45, 0.88, 1.0)
 	GameTooltip:AddDoubleLine(L.TT_AVG_BG, string.format("%.1f %s", ms.avgPts or 0, ptsUnit), 0.8, 0.8, 0.8, 1, 0.88, 0.45)
 	GameTooltip:AddDoubleLine(L.TT_MAP_TOTAL_PTS, string.format("+%s %s", NS.FormatNumber(ms.ptsSum or 0), ptsUnit), 0.8, 0.8, 0.8, 0.40, 0.92, 0.58)
+	if (ms.bonusCnt or 0) > 0 then
+		GameTooltip:AddDoubleLine(L.TT_MAP_BONUS_CNT, string.format("%d / %d", ms.bonusCnt, ms.total or 0), 0.8, 0.8, 0.8, 1.0, 0.84, 0.28)
+	end
 	GameTooltip:AddLine(" ")
 	GameTooltip:AddLine(L.TT_MAP_FILTER_HINT, 0.55, 0.82, 1.0, true)
 	GameTooltip:Show()
@@ -1643,11 +1661,34 @@ local function BuildHistoryTab(parent, theme)
 	matchHdr:SetTextColor(gl[1], gl[2], gl[3])
 	ui.matchHdr = matchHdr
 
-	local matchCount = MakeText(parent, "GameFontHighlightSmall", "RIGHT")
-	matchCount:SetPoint("TOPRIGHT", -14, -158)
-	matchCount:SetWidth(116)
+	local matchCountBtn = CreateFrame("Button", nil, parent)
+	matchCountBtn:SetPoint("TOPRIGHT", -12, -156)
+	matchCountBtn:SetSize(124, 14)
+	matchCountBtn:EnableMouse(false)
+	AttachHoverHighlight(matchCountBtn, 1.0, 0.84, 0.28, 0.14)
+	matchCountBtn:SetScript("OnEnter", function(btn)
+		if not GameTooltip or not historyMapFilter then return end
+		GameTooltip:SetOwner(btn, "ANCHOR_RIGHT")
+		GameTooltip:ClearLines()
+		GameTooltip:AddLine(tostring(historyMapFilter), 1.0, 0.84, 0.28)
+		GameTooltip:AddLine(L.TT_MAP_FILTER_HINT, 0.55, 0.82, 1.0, true)
+		GameTooltip:Show()
+	end)
+	matchCountBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	matchCountBtn:SetScript("OnClick", function(btn)
+		if not historyMapFilter then return end
+		historyMapFilter = nil
+		historyScroll = 0
+		if GameTooltip and GameTooltip:IsOwned(btn) then GameTooltip:Hide() end
+		if RefreshHistoryTab then RefreshHistoryTab(NS:ComputeStats(), NS:EnsureDB()) end
+	end)
+
+	local matchCount = MakeText(matchCountBtn, "GameFontHighlightSmall", "RIGHT")
+	matchCount:SetPoint("LEFT", 2, 0)
+	matchCount:SetPoint("RIGHT", -2, 0)
 	matchCount:SetTextColor(0.58, 0.72, 0.88)
 	ui.matchCount = matchCount
+	ui.matchCountBtn = matchCountBtn
 
 	local function ScrollHistory(delta)
 		local dbCur = NS:EnsureDB()
@@ -2321,12 +2362,15 @@ RefreshHistoryTab = function(st, db)
 
 	local maxScroll = math.max(0, nFilt - 5)
 	historyScroll = NS.Clamp(historyScroll, 0, maxScroll)
+	if ui.matchCountBtn then
+		ui.matchCountBtn:EnableMouse(historyMapFilter ~= nil)
+	end
 	if ui.matchCount then
 		if historyMapFilter then
 			if nFilt > 5 then
-				ui.matchCount:SetText(string.format("|cffffcc33%s %d-%d/%d|r", L.FILTER_ACTIVE_TAG, historyScroll + 1, math.min(nFilt, historyScroll + 5), nFilt))
+				ui.matchCount:SetText(string.format("|cffffcc33[x] %s %d-%d/%d|r", L.FILTER_ACTIVE_TAG, historyScroll + 1, math.min(nFilt, historyScroll + 5), nFilt))
 			else
-				ui.matchCount:SetText(string.format("|cffffcc33%s: %d|r", L.FILTER_ACTIVE_TAG, nFilt))
+				ui.matchCount:SetText(string.format("|cffffcc33[x] %s: %d|r", L.FILTER_ACTIVE_TAG, nFilt))
 			end
 		elseif nFilt > 5 then
 			ui.matchCount:SetText(string.format("%d-%d / %d", historyScroll + 1, math.min(nFilt, historyScroll + 5), nFilt))
@@ -2791,7 +2835,7 @@ function NS:TriggerCapCelebration()
 	end
 end
 
-local function ShowRankRoadmapTooltip(anchorFrame)
+local function ShowRankRoadmapTooltip(anchorFrame, anchorDir)
 	if not GameTooltip then return end
 	local db = NS:EnsureDB()
 	local L = NS.L
@@ -2800,7 +2844,7 @@ local function ShowRankRoadmapTooltip(anchorFrame)
 	local weeklyCap = math.max(1, tonumber(db.weeklyCap) or 8400)
 	local pShort = L.PTS_SHORT or "p"
 
-	GameTooltip:SetOwner(anchorFrame, "ANCHOR_RIGHT")
+	GameTooltip:SetOwner(anchorFrame, anchorDir or "ANCHOR_RIGHT")
 	GameTooltip:ClearLines()
 	GameTooltip:AddLine(L.TT_ROADMAP_TITLE, 1.0, 0.84, 0.28)
 	GameTooltip:AddLine(L.TT_ROADMAP_LEGEND, 0.70, 0.74, 0.82)
@@ -2839,6 +2883,7 @@ local function ShowRankRoadmapTooltip(anchorFrame)
 	GameTooltip:AddLine(L.TT_ROADMAP_HINT, 0.55, 0.82, 1.0)
 	GameTooltip:Show()
 end
+UI.ShowRankRoadmapTooltip = ShowRankRoadmapTooltip
 
 local function ShowTooltip(selfFrame)
 	if not GameTooltip then return end
