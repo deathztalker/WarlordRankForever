@@ -515,6 +515,7 @@ function NS:RefreshPvPEmbed()
 	emb.left:ClearAllPoints()
 	emb.left:SetPoint("BOTTOMLEFT", ref, "BOTTOMLEFT", 14, 8)
 	emb.left:SetWidth(leftW)
+	if emb.lStatsBtn then emb.lStatsBtn:SetWidth(math.floor(leftW * 0.62)) end
 	emb.barRank.fixedWidth = leftW - 16
 	emb.barCap.fixedWidth = leftW - 16
 	emb.barR14.fixedWidth = leftW - 16

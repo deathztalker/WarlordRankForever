@@ -1,5 +1,17 @@
 # Changelog
 
+## v4.7.0
+- **Exact Per-Quest Rank Point Detection (500p / 750p / 1000p+ & Custom Rewards) (`Scanner.lua`, `Core.lua`):**
+  - Expanded `ExtractQuestRankReward` with multi-tier API & tooltip scanning (`GetQuestRewardCurrencies`, `GetQuestRewardReputations` on `C_QuestLog` & `C_QuestInfoSystem`, `C_QuestLog.GetQuestRewardSpells` spell tooltips/descriptions, reward item tooltips via `GetItemByID`, and adjacent-line quest hyperlink parsing `ParseTooltipDataForRankPts`) so quests granting **500p**, **750p**, **1000p**, or other custom amounts are identified per quest ID.
+  - Prevented permanent negative caching on login (`questTooltipRetryAt` retries `0` results every 10s), added `ValidQuestPts` (`50..10000`), expanded `ScanRegionsForPts` to pair sibling numeric counters with rank-point labels, hooked `QuestInfo_Display` so clicking any quest in the Quest Log immediately verifies its exact points, and expanded multilingual reputation regex patterns (including feminine forms like `aumentada en`).
+  - Enhanced `/wr weekly` to list every active and completed quest with its individual points (`+750p` verified vs `*` estimated), and added clickable manual quest value cycling (`500` / `750` / `1000`) directly inside Settings (`manualQuestPts`).
+- **Accurate Daily/Weekly HK Rollovers & Fresh Cap Re-Scan (`Scanner.lua`, `Core.lua`):**
+  - Removed stale two-days-ago `hkYesterdayTracked` carry-over when Blizzard's daily stats reset (`SyncCharacterPvPStats`), fixed `db.hkLastWeek` on weekly rollover so quieter weeks replace older higher values accurately, and reset auto-scan on weekly rollover (`ResetAutoScanFlag`).
+- **Scrollable Map Breakdown, Single-Match Delete & Visual Polish (`UI.lua`, `EmbedPvP.lua`):**
+  - Added mouse-wheel scrolling with `1-3 / N` indicator (`mapScroll`, `mapCount`) to **Map Breakdown** when playing more than 3 BGs.
+  - Added `Shift+Right-click` single-match deletion (`NS:RemoveMatchAt`) on rows in **Recent Matches** with confirmation tooltip and chat feedback.
+  - Fixed `UpdateBarSpark` initial `0`-width edge case (`rawW > 10`) and dynamic narrow-panel sizing for `emb.lStatsBtn` in `EmbedPvP`.
+
 ## v4.6.1
 - **Post-Match Scoreboard Guard & Frozen Timer (`BattlegroundTracker.lua`):**
   - Fixed a subtle inaccuracy where sitting on the post-match BG scoreboard kept incrementing `dailyPlaySec` / active playtime, kept ticking the live match timer past match end, and kept firing `TICKER_WINNER` every second.

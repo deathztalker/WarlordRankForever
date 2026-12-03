@@ -4,7 +4,7 @@
 
 # WarlordRank Forever
 
-![Version](https://img.shields.io/badge/version-4.6.1-cc2222)
+![Version](https://img.shields.io/badge/version-4.7.0-cc2222)
 ![Interface](https://img.shields.io/badge/WoW_Forever-16001%20%7C%2030300-f2b705)
 ![Languages](https://img.shields.io/badge/languages-7-2ea44f)
 ![License](https://img.shields.io/badge/license-MIT-blue)

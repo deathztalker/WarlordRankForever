@@ -85,6 +85,7 @@ local QUEST_KEYWORDS = {
 }
 
 local questTooltipCache = {}
+local questTooltipRetryAt = {}
 local lastChatGainPts, lastChatGainAt, lastChatGainEvent = 0, 0, nil
 
 local ACCENT_MAP = {
@@ -141,9 +142,14 @@ function NS.ParseRankPointsFromText(rawText)
 	if not NS.IsPlain(rawText) or type(rawText) ~= "string" or rawText == "" then return nil end
 	local norm = NormalizeText(rawText)
 	local low = string.lower(FoldLatin(norm))
-	local numStr = string.match(low, "puntos? de rango[^%d]*aumentado en%s*(%d[%d%.,]*)")
+	local numStr = string.match(low, "puntos? de rango[^%d]*aumentad[oa] en%s*(%d[%d%.,]*)")
 		or string.match(low, "reputation with pvp rank points[^%d]*increased by%s*(%d[%d%.,]*)")
 		or string.match(low, "pvp rank points[^%d]*increased by%s*(%d[%d%.,]*)")
+		or string.match(low, "reputac[a]o[^%d]*aumentou em%s*(%d[%d%.,]*)")
+		or string.match(low, "ruf[^%d]*um%s*(%d[%d%.,]*)%s*erhoht")
+		or string.match(low, "reputation[^%d]*augmente de%s*(%d[%d%.,]*)")
+		or string.match(low, "репутац[^%d]*увеличена на%s*(%d[%d%.,]*)")
+		or string.match(norm, "声望提高了%s*(%d[%d%.,]*)")
 		or string.match(low, "(%d[%d%.,]*)%s*puntos? de rango")
 		or string.match(low, "puntos? de rango[^%d]*x?(%d[%d%.,]*)")
 		or string.match(low, "(%d[%d%.,]*)%s*rank points?")
@@ -555,7 +561,7 @@ function NS:SyncCharacterPvPStats()
 	end
 
 	if hasApiToday and (db.hkToday or 0) > 0 and apiToday < (db.hkToday or 0) then
-		db.hkYesterdayTracked = math.max(apiYesterday, tonumber(db.hkYesterdayTracked) or 0, db.hkToday or 0)
+		db.hkYesterdayTracked = math.max(apiYesterday, db.hkToday or 0)
 		db.hkDayStartLifetime = math.max(0, hkLife - apiToday)
 	elseif hasApiToday and hkLife >= apiToday then
 		db.hkDayStartLifetime = math.max(0, hkLife - apiToday)
@@ -815,19 +821,52 @@ local function MatchesPvPQuestTitle(title, questID, db)
 	return false
 end
 
+local function ValidQuestPts(v)
+	v = tonumber(v)
+	if v and v >= 50 and v <= 10000 then
+		return math.floor(v + 0.5)
+	end
+	return nil
+end
+
 local function CheckCurrencyEntryForRank(entry, rankCurrencyID)
 	if not NS.IsPlain(entry) or type(entry) ~= "table" then return nil end
 	local cid = NS.IsPlain(entry.currencyID) and tonumber(entry.currencyID) or nil
-	local cname = NS.IsPlain(entry.name) and entry.name or nil
+	local cname = (NS.IsPlain(entry.name) and entry.name) or (NS.IsPlain(entry.currencyName) and entry.currencyName) or nil
 	if (rankCurrencyID and cid and cid == rankCurrencyID) or NS.IsRankPointsCurrencyName(cname) then
 		local amt = (NS.IsPlain(entry.totalRewardAmount) and tonumber(entry.totalRewardAmount))
 			or (NS.IsPlain(entry.quantity) and tonumber(entry.quantity))
 			or (NS.IsPlain(entry.amount) and tonumber(entry.amount))
-		if amt and amt > 0 then
-			return amt
-		end
+		return ValidQuestPts(amt)
 	end
 	return nil
+end
+
+local function ParseTooltipDataForRankPts(tt)
+	if not NS.IsPlain(tt) or type(tt) ~= "table" or type(tt.lines) ~= "table" then return nil end
+	local best = nil
+	local prevText = nil
+	for li = 1, #tt.lines do
+		local line = tt.lines[li]
+		if type(line) == "table" then
+			local ltxt = NS.IsPlain(line.leftText) and type(line.leftText) == "string" and line.leftText or nil
+			local rtxt = NS.IsPlain(line.rightText) and type(line.rightText) == "string" and line.rightText or nil
+			if ltxt then
+				local p1 = ValidQuestPts(NS.ParseRankPointsFromText(ltxt))
+				if p1 and (not best or p1 > best) then best = p1 end
+				if prevText then
+					local pairP = ValidQuestPts(NS.ParseRankPointsFromText(prevText .. " " .. ltxt))
+					if pairP and (not best or pairP > best) then best = pairP end
+				end
+				prevText = ltxt
+			end
+			if rtxt then
+				local p2 = ValidQuestPts(NS.ParseRankPointsFromText(rtxt))
+				if p2 and (not best or p2 > best) then best = p2 end
+			end
+		end
+	end
+	return best
 end
 
 -- Deteccion dinamica de puntos de rango por mision (250p, 500p, 750p, 1000p, 1500p, etc.)
@@ -866,8 +905,8 @@ local function ExtractQuestRankReward(questID, questIdx)
 			for i = 1, numCur do
 				local okC, cname, _, numItems, cid = pcall(_G.GetQuestLogRewardCurrencyInfo, i, questID)
 				if okC and ((rankCID and NS.IsPlain(cid) and tonumber(cid) == rankCID) or NS.IsRankPointsCurrencyName(cname)) then
-					local amt = NS.IsPlain(numItems) and tonumber(numItems) or nil
-					if amt and amt > 0 then
+					local amt = ValidQuestPts(NS.IsPlain(numItems) and numItems or nil)
+					if amt then
 						return amt, true
 					end
 				end
@@ -875,46 +914,108 @@ local function ExtractQuestRankReward(questID, questIdx)
 		end
 	end
 
-	-- Tier 1d: C_QuestLog.GetQuestRewardReputations (Faccion 2800: Puntos de rango JcJ)
-	if questID and questID > 0 and _G.C_QuestLog and type(_G.C_QuestLog.GetQuestRewardReputations) == "function" then
-		local okR, reps = pcall(_G.C_QuestLog.GetQuestRewardReputations, questID)
-		if okR and NS.IsPlain(reps) and type(reps) == "table" then
-			for i = 1, #reps do
-				local r = reps[i]
-				if NS.IsPlain(r) and type(r) == "table" and tonumber(r.factionID) == fid then
-					local amt = NS.IsPlain(r.rewardAmount) and tonumber(r.rewardAmount) or nil
-					if amt and amt > 0 then
-						return amt, true
-					end
-				end
-			end
-		end
-	end
-
-	-- Tier 1e: Tooltip hyperlink fallback (en cache por sesion)
+	-- Tier 1d: Reputaciones de recompensa (C_QuestLog & C_QuestInfoSystem -> Faccion 2800)
 	if questID and questID > 0 then
-		local cached = questTooltipCache[questID]
-		if cached == nil then
-			local foundPts = 0
-			if _G.C_TooltipInfo and type(_G.C_TooltipInfo.GetHyperlink) == "function" then
-				local okT, tt = pcall(_G.C_TooltipInfo.GetHyperlink, "quest:" .. tostring(questID))
-				if okT and NS.IsPlain(tt) and type(tt) == "table" and type(tt.lines) == "table" then
-					for li = 1, #tt.lines do
-						local line = tt.lines[li]
-						if type(line) == "table" then
-							local p1 = NS.ParseRankPointsFromText(line.leftText)
-							local p2 = NS.ParseRankPointsFromText(line.rightText)
-							if p1 and p1 > foundPts then foundPts = p1 end
-							if p2 and p2 > foundPts then foundPts = p2 end
+		for _, fn in ipairs({
+			_G.C_QuestLog and _G.C_QuestLog.GetQuestRewardReputations,
+			_G.C_QuestInfoSystem and _G.C_QuestInfoSystem.GetQuestRewardReputations,
+		}) do
+			if type(fn) == "function" then
+				local okR, reps = pcall(fn, questID)
+				if okR and NS.IsPlain(reps) and type(reps) == "table" then
+					for i = 1, #reps do
+						local r = reps[i]
+						if NS.IsPlain(r) and type(r) == "table" then
+							local rFid = NS.IsPlain(r.factionID) and tonumber(r.factionID) or nil
+							local rName = NS.IsPlain(r.factionName) and r.factionName or nil
+							if rFid == fid or NS.IsRankPointsCurrencyName(rName) then
+								local amt = ValidQuestPts((NS.IsPlain(r.rewardAmount) and r.rewardAmount)
+									or (NS.IsPlain(r.amount) and r.amount)
+									or (NS.IsPlain(r.value) and r.value))
+								if amt then
+									return amt, true
+								end
+							end
 						end
 					end
 				end
 			end
-			questTooltipCache[questID] = foundPts
-			cached = foundPts
 		end
+	end
+
+	-- Tier 1e: Reward Spells (hechizos de recompensa en misiones personalizadas de WoW Forever)
+	if questID and questID > 0 and _G.C_QuestLog and type(_G.C_QuestLog.GetQuestRewardSpells) == "function" then
+		local okS, spells = pcall(_G.C_QuestLog.GetQuestRewardSpells, questID)
+		if okS and NS.IsPlain(spells) and type(spells) == "table" then
+			for i = 1, #spells do
+				local sp = spells[i]
+				local spId = (type(sp) == "table" and tonumber(sp.spellID)) or tonumber(sp)
+				if spId and spId > 0 then
+					if type(_G.GetSpellDescription) == "function" then
+						local okD, desc = pcall(_G.GetSpellDescription, spId)
+						if okD and NS.IsPlain(desc) then
+							local ptsD = ValidQuestPts(NS.ParseRankPointsFromText(desc))
+							if ptsD then return ptsD, true end
+						end
+					end
+					if _G.C_TooltipInfo and type(_G.C_TooltipInfo.GetSpellByID) == "function" then
+						local okT, tt = pcall(_G.C_TooltipInfo.GetSpellByID, spId)
+						if okT then
+							local ptsT = ParseTooltipDataForRankPts(tt)
+							if ptsT then return ptsT, true end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	-- Tier 1f: Items de recompensa (tokens/fichas con tooltip de puntos de rango)
+	if questID and questID > 0 and type(_G.GetNumQuestLogRewards) == "function" and type(_G.GetQuestLogRewardInfo) == "function" then
+		local okNR, numRew = pcall(_G.GetNumQuestLogRewards, questID)
+		if okNR and NS.IsPlain(numRew) and type(numRew) == "number" and numRew > 0 then
+			for i = 1, numRew do
+				local okRI, iName, _, _, _, _, itemID = pcall(_G.GetQuestLogRewardInfo, i, questID)
+				if okRI then
+					if NS.IsPlain(iName) and type(iName) == "string" then
+						local ptsI = ValidQuestPts(NS.ParseRankPointsFromText(iName))
+						if ptsI then return ptsI, true end
+					end
+					if NS.IsPlain(itemID) and type(itemID) == "number" and itemID > 0
+						and _G.C_TooltipInfo and type(_G.C_TooltipInfo.GetItemByID) == "function" then
+						local okTI, tt = pcall(_G.C_TooltipInfo.GetItemByID, itemID)
+						if okTI then
+							local ptsTI = ParseTooltipDataForRankPts(tt)
+							if ptsTI then return ptsTI, true end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	-- Tier 1g: Tooltip hyperlink de la mision (cache permanente si > 0, reintento cada 10s si 0)
+	if questID and questID > 0 then
+		local cached = questTooltipCache[questID]
 		if cached and cached > 0 then
 			return cached, true
+		end
+		local nowT = (GetTime and GetTime()) or 0
+		if not questTooltipRetryAt[questID] or nowT >= questTooltipRetryAt[questID] then
+			local foundPts = nil
+			if _G.C_TooltipInfo and type(_G.C_TooltipInfo.GetHyperlink) == "function" then
+				local okT, tt = pcall(_G.C_TooltipInfo.GetHyperlink, "quest:" .. tostring(questID))
+				if okT then
+					foundPts = ParseTooltipDataForRankPts(tt)
+				end
+			end
+			if foundPts and foundPts > 0 then
+				questTooltipCache[questID] = foundPts
+				questTooltipRetryAt[questID] = nil
+				return foundPts, true
+			else
+				questTooltipRetryAt[questID] = nowT + 10
+			end
 		end
 	end
 
@@ -925,14 +1026,29 @@ local ScanFrameForRankPoints
 
 local function ScanRegionsForPts(best, ...)
 	local n = select("#", ...)
+	local hasRankLabel = false
+	local siblingNum = nil
 	for i = 1, n do
 		local txt = SafeGetText(select(i, ...))
 		if txt then
-			local pts = NS.ParseRankPointsFromText(txt)
-			if pts and pts > 0 and (not best or pts > best) then
+			local pts = ValidQuestPts(NS.ParseRankPointsFromText(txt))
+			if pts and (not best or pts > best) then
 				best = pts
 			end
+			if NS.IsRankPointsCurrencyName(txt) then
+				hasRankLabel = true
+			end
+			local pure = string.match(NormalizeText(txt), "^%+?(%d[%d%.,]*)$")
+			if pure then
+				local pv = ValidQuestPts(NS.ParseNumber(pure))
+				if pv and (not siblingNum or pv > siblingNum) then
+					siblingNum = pv
+				end
+			end
 		end
+	end
+	if hasRankLabel and siblingNum and (not best or siblingNum > best) then
+		best = siblingNum
 	end
 	return best
 end
@@ -972,9 +1088,18 @@ function NS:InspectOpenQuestRewards()
 		local okQ, val = pcall(_G.GetQuestID)
 		if okQ and self.IsPlain(val) then qid = tonumber(val) end
 	end
+	if (not qid or qid <= 0) and _G.C_QuestLog and type(_G.C_QuestLog.GetSelectedQuest) == "function" then
+		local okS, val = pcall(_G.C_QuestLog.GetSelectedQuest)
+		if okS and self.IsPlain(val) then qid = tonumber(val) end
+	end
+
 	local title = nil
 	if type(_G.GetTitleText) == "function" then
 		local okT, val = pcall(_G.GetTitleText)
+		if okT and self.IsPlain(val) and type(val) == "string" and val ~= "" then title = val end
+	end
+	if not title and qid and qid > 0 and _G.C_QuestLog and type(_G.C_QuestLog.GetTitleForQuestID) == "function" then
+		local okT, val = pcall(_G.C_QuestLog.GetTitleForQuestID, qid)
 		if okT and self.IsPlain(val) and type(val) == "string" and val ~= "" then title = val end
 	end
 
@@ -986,11 +1111,24 @@ function NS:InspectOpenQuestRewards()
 			for i = 1, numCur do
 				local okC, cname, _, numItems, cid = pcall(_G.GetQuestCurrencyInfo, "reward", i)
 				if okC and ((db.rankCurrencyID and self.IsPlain(cid) and tonumber(cid) == db.rankCurrencyID) or self.IsRankPointsCurrencyName(cname)) then
-					local amt = self.IsPlain(numItems) and tonumber(numItems) or nil
-					if amt and amt > 0 then
+					local amt = ValidQuestPts(self.IsPlain(numItems) and numItems or nil)
+					if amt then
 						pts = amt
 						break
 					end
+				end
+			end
+		end
+	end
+
+	if not pts and type(_G.GetNumRewardFactions) == "function" and type(_G.GetRewardFactionInfo) == "function" then
+		local okF, numFac = pcall(_G.GetNumRewardFactions)
+		if okF and self.IsPlain(numFac) and type(numFac) == "number" and numFac > 0 then
+			for i = 1, numFac do
+				local okR, fid, amt = pcall(_G.GetRewardFactionInfo, i)
+				if okR and self.IsPlain(fid) and tonumber(fid) == (self.RANK_FACTION_ID or 2800) then
+					local v = ValidQuestPts(self.IsPlain(amt) and amt or nil)
+					if v then pts = v; break end
 				end
 			end
 		end
@@ -1004,12 +1142,26 @@ function NS:InspectOpenQuestRewards()
 	end
 
 	if not pts then
+		for _, fn in ipairs({ _G.GetQuestText, _G.GetRewardText }) do
+			if type(fn) == "function" then
+				local okTxt, rawTxt = pcall(fn)
+				if okTxt and self.IsPlain(rawTxt) then
+					local parsed = ValidQuestPts(self.ParseRankPointsFromText(rawTxt))
+					if parsed then pts = parsed; break end
+				end
+			end
+		end
+	end
+
+	if not pts then
 		pts = ScanFrameForRankPoints(_G.QuestInfoRewardsFrame)
 			or ScanFrameForRankPoints(_G.QuestFrameDetailPanel)
 			or ScanFrameForRankPoints(_G.QuestFrameRewardPanel)
+			or (_G.QuestMapFrame and ScanFrameForRankPoints(_G.QuestMapFrame.DetailsFrame))
 	end
 
-	if pts and pts > 0 and qid and qid > 0 then
+	pts = ValidQuestPts(pts)
+	if pts and qid and qid > 0 then
 		self:SetKnownQuestMeta(qid, title, pts, true)
 		local list = db.activeWeeklyList or {}
 		for i = 1, #list do
@@ -1364,6 +1516,8 @@ local function ExtractFromStrings(db)
 				or string.match(lowFolded, "maximo de%s*([%d%.,]+)%s*para o ranque%s*14")
 				or string.match(lowFolded, "maximum von%s*([%d%.,]+)%s*fur rang%s*14")
 				or string.match(lowFolded, "maximum de%s*([%d%.,]+)%s*pour le rang%s*14")
+				or string.match(lowFolded, "максимум[^%d]*([%d%.,]+)[^%d]*14")
+				or (rawNorm and string.match(rawNorm, "最高[^%d]*([%d%.,]+)[^%d]*14"))
 			if r14Str then
 				local r14Val = NS.ParseNumber(r14Str)
 				if r14Val and r14Val >= 5000 then
@@ -1939,6 +2093,9 @@ function NS:InitScanner()
 				NS:ScheduleScan(0.15, true)
 			end
 		end)
+	end
+	if type(_G.hooksecurefunc) == "function" and type(_G.QuestInfo_Display) == "function" then
+		pcall(_G.hooksecurefunc, "QuestInfo_Display", function() NS:InspectOpenQuestRewards() end)
 	end
 
 	-- OnUpdate solo corre mientras hay un escaneo pendiente; en reposo se oculta (0 CPU / 0 B/s)

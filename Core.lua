@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "4.6.1"
+NS.VERSION = "4.7.0"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -112,6 +112,7 @@ local DEFAULTS = {
 	expectedWeeklies = 1,
 	detectedQuests = 0,
 	pendingQuests = 0,
+	manualQuestPts = 500,
 	weekKey = 0,
 	weekResetAt = 0,
 	knownWeeklyQuests = {},
@@ -548,13 +549,14 @@ function NS:CheckWeeklyRollover()
 				prevWeekHK = math.max(prevWeekHK, preResetLife - db.hkWeekStartLifetime)
 			end
 			db.hkLastWeekTracked = prevWeekHK
-			db.hkLastWeek = math.max(tonumber(db.hkLastWeek) or 0, prevWeekHK)
+			db.hkLastWeek = prevWeekHK
 		else
 			db.hkLastWeekTracked = 0
 			db.hkLastWeek = 0
 		end
 		db.hkWeekStartLifetime = preResetLife
 		db.hkWeek = curToday
+		if self.ResetAutoScanFlag then self:ResetAutoScanFlag() end
 
 		db.prevWeekCompletedIDs = db.prevWeekCompletedIDs or {}
 		db.oneTimeCompletedQuests = db.oneTimeCompletedQuests or {}
@@ -1329,6 +1331,17 @@ function NS:ClearHistory()
 	if self.RefreshUI then self:RefreshUI() end
 end
 
+function NS:RemoveMatchAt(idx)
+	local db = self:EnsureDB()
+	local history = db.history
+	if type(history) ~= "table" then return nil end
+	idx = tonumber(idx)
+	if not idx or idx < 1 or idx > #history then return nil end
+	local removed = table.remove(history, idx)
+	if self.RefreshUI then self:RefreshUI() end
+	return removed
+end
+
 function NS:RestoreAutoMode()
 	local db = self:EnsureDB()
 	db.useRealStats = true
@@ -1444,8 +1457,9 @@ function NS:ComputeStats()
 	local sesSec = self.session and self.session.playSec or 0
 	local sessionPtsPerHour = (sesSec >= 120) and ((self.session.pts or 0) * 3600 / sesSec) or nil
 
+	local manualQVal = self.Clamp(tonumber(db.manualQuestPts) or self.QUEST_PTS, 100, 3000)
 	local effectiveQuests = db.autoQuests and weekly.totalPending or self.Clamp(tonumber(db.pendingQuests) or 0, 0, 10)
-	local questBonus = db.autoQuests and (weekly.totalPendingPts or (weekly.totalPending * self.QUEST_PTS)) or (effectiveQuests * self.QUEST_PTS)
+	local questBonus = db.autoQuests and (weekly.totalPendingPts or (weekly.totalPending * self.QUEST_PTS)) or (effectiveQuests * manualQVal)
 
 	local function calcGoal(rawRemaining, subtractQuests)
 		local raw = math.max(0, rawRemaining)
@@ -1504,7 +1518,7 @@ function NS:ComputeStats()
 		ptsWin = ptsWin, ptsLoss = ptsLoss, avgPts = avgPts, ptsPerHour = ptsPerHour,
 		sessionPtsPerHour = sessionPtsPerHour, hoursPerDay = hoursPerDay,
 		sessionStreak = self.session and self.session.streak or 0,
-		effectiveQuests = effectiveQuests, questBonus = questBonus,
+		effectiveQuests = effectiveQuests, questBonus = questBonus, manualQuestPts = manualQVal,
 		rankCur = rankCur, rankMax = rankMax, totalPts = totalPts, weeklyCap = weeklyCap, r14Target = r14Target,
 		nextRankCumEnd = nextRankCumEnd, nextRankWeek = nextRankWeek,
 		isCapped = isCapped, isR14 = isR14, capInc = capInc, weeksToR14Cap = weeksToR14Cap,
@@ -1576,6 +1590,14 @@ SlashCmdList["WARLORDRANK"] = function(msg)
 			local w = NS:GetWeeklySummary()
 			NS.Print(string.format(L.WEEKLY_CMD_FMT,
 				w.completed, w.ready, w.inProgress, w.unpicked, w.target, w.totalPendingPts or 0, NS.FormatResetCountdown(w.secUntilReset)))
+			for i = 1, #(w.activeList or {}) do
+				local q = w.activeList[i]
+				NS.Print(string.format("  [Act] %s: +%dp%s (%s)", tostring(q.title), q.pts or NS.QUEST_PTS, q.verified and "" or "*", q.ready and L.WEEKLY_TT_READY_TAG or (q.progress or L.WEEKLY_TT_PROG_TAG)))
+			end
+			for i = 1, #(w.completedList or {}) do
+				local c = w.completedList[i]
+				NS.Print(string.format("  [OK] %s: +%dp", tostring(c.title), c.pts or NS.QUEST_PTS))
+			end
 			if (w.oneTimeCount or 0) > 0 then
 				NS.Print(string.format(L.WEEKLY_CMD_ONETIME_FMT, w.oneTimeCount))
 			end

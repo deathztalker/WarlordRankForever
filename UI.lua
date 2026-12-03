@@ -25,6 +25,7 @@ local lastShownRank = nil
 local pvpToggleBtn = nil
 local minimapBtn = nil
 local historyScroll = 0
+local mapScroll = 0
 local RefreshHistoryTab
 
 -- Animator Lerp para StatusBars (solo corre mientras alguna barra esta interpolando)
@@ -280,7 +281,8 @@ local function UpdateBarSpark(widget)
 	local maxV = math.max(1, widget.targetMax or 1)
 	local val = widget.dispVal or 0
 	local frac = NS.Clamp(val / maxV, 0, 1)
-	local bw = widget.bar:GetWidth() or (widget.fixedWidth or 350)
+	local rawW = widget.bar:GetWidth()
+	local bw = (rawW and rawW > 10) and rawW or (widget.fixedWidth or 350)
 	if frac > 0.015 and frac < 0.99 and bw > 10 then
 		widget.spark:ClearAllPoints()
 		widget.spark:SetPoint("CENTER", widget.bar, "LEFT", math.floor(bw * frac + 0.5), 0)
@@ -1374,6 +1376,7 @@ local function ShowMatchTooltip(row)
 		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine(L.TT_SCROLL_HIST, 0.55, 0.82, 1.0)
 	end
+	GameTooltip:AddLine(L.TT_MATCH_DELETE, 1.0, 0.56, 0.45)
 	GameTooltip:Show()
 end
 
@@ -1407,6 +1410,26 @@ local function BuildHistoryTab(parent, theme)
 	mapHdr:SetTextColor(gl[1], gl[2], gl[3])
 	ui.mapHdr = mapHdr
 
+	local mapCount = MakeText(parent, "GameFontHighlightSmall", "RIGHT")
+	mapCount:SetPoint("TOPRIGHT", -14, -74)
+	mapCount:SetWidth(90)
+	mapCount:SetTextColor(0.58, 0.72, 0.88)
+	ui.mapCount = mapCount
+
+	local function ScrollMaps(delta)
+		local stCur = NS:ComputeStats()
+		local nMaps = 0
+		for _ in pairs(stCur.byMap or {}) do nMaps = nMaps + 1 end
+		local maxM = math.max(0, nMaps - 3)
+		local nextM = NS.Clamp(mapScroll - delta, 0, maxM)
+		if nextM ~= mapScroll then
+			mapScroll = nextM
+			if RefreshHistoryTab then
+				RefreshHistoryTab(stCur, NS:EnsureDB())
+			end
+		end
+	end
+
 	ui.mapRows = {}
 	for i = 1, 3 do
 		local row = CreateFrame("Frame", nil, parent)
@@ -1414,6 +1437,10 @@ local function BuildHistoryTab(parent, theme)
 		row:SetPoint("TOPRIGHT", -12, -90 - (i - 1) * 21)
 		row:SetHeight(19)
 		row:EnableMouse(true)
+		if row.EnableMouseWheel then
+			row:EnableMouseWheel(true)
+			row:SetScript("OnMouseWheel", function(_, delta) ScrollMaps(delta) end)
+		end
 		ApplyCardBackdrop(row, { 0.075, 0.08, 0.115, 0.92 }, { 0.04, 0.045, 0.07, 0.94 }, bd, 0.55)
 		row:SetScript("OnEnter", function(r) ShowMapTooltip(r) end)
 		row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -1493,6 +1520,15 @@ local function BuildHistoryTab(parent, theme)
 		ApplyCardBackdrop(row, { 0.07, 0.075, 0.105, 0.90 }, { 0.04, 0.04, 0.065, 0.92 }, bd, 0.45)
 		row:SetScript("OnEnter", function(r) ShowMatchTooltip(r) end)
 		row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+		row:SetScript("OnMouseUp", function(r, mouseBtn)
+			if mouseBtn == "RightButton" and IsShiftKeyDown and IsShiftKeyDown() and r._matchIdx then
+				local rem = NS:RemoveMatchAt(r._matchIdx)
+				if GameTooltip and GameTooltip:IsOwned(r) then GameTooltip:Hide() end
+				if rem then
+					NS.Print(string.format(NS.L.MATCH_REMOVED_FMT, rem.map or NS.L.UNKNOWN_MAP, NS.FormatMMSS(rem.matchSec)))
+				end
+			end
+		end)
 		AttachHoverHighlight(row, 1.0, 0.92, 0.65, 0.09)
 
 		local stripe = row:CreateTexture(nil, "ARTWORK", nil, 2)
@@ -1705,14 +1741,33 @@ local function BuildSettingsTab(parent, theme, db)
 	if questRow.EnableMouseWheel then questRow:EnableMouseWheel(true) end
 	AttachHoverHighlight(questRow, theme.glow[1], theme.glow[2], theme.glow[3], 0.06)
 
-	local questSub = MakeText(questRow, "GameFontHighlightSmall", "RIGHT")
-	questSub:SetPoint("RIGHT", 0, 0)
-	questSub:SetWidth(50)
+	local questSubBtn = CreateFrame("Button", nil, questRow)
+	questSubBtn:SetPoint("RIGHT", 0, 0)
+	questSubBtn:SetSize(50, 18)
+	AttachHoverHighlight(questSubBtn, theme.glow[1], theme.glow[2], theme.glow[3], 0.14)
+	questSubBtn:SetScript("OnClick", function()
+		db.autoQuests = false
+		local curQ = tonumber(db.manualQuestPts) or NS.QUEST_PTS
+		if curQ == 500 then
+			db.manualQuestPts = 750
+		elseif curQ == 750 then
+			db.manualQuestPts = 1000
+		else
+			db.manualQuestPts = 500
+		end
+		if (db.pendingQuests or 0) == 0 then
+			db.pendingQuests = 1
+		end
+		NS:RefreshUI()
+	end)
+
+	local questSub = MakeText(questSubBtn, "GameFontHighlightSmall", "RIGHT")
+	questSub:SetAllPoints()
 	questSub:SetText("(-0)")
 	questSub:SetTextColor(0.45, 0.90, 0.55)
 
 	local qPlus = MakeFlatButton(questRow, 20, 18, "+", theme)
-	qPlus:SetPoint("RIGHT", questSub, "LEFT", -3, 0)
+	qPlus:SetPoint("RIGHT", questSubBtn, "LEFT", -3, 0)
 	qPlus:SetScript("OnClick", function()
 		db.autoQuests = false
 		db.pendingQuests = NS.Clamp((db.pendingQuests or 0) + 1, 0, 10)
@@ -1751,18 +1806,23 @@ local function BuildSettingsTab(parent, theme, db)
 		db.pendingQuests = NS.Clamp((db.pendingQuests or 0) + (delta > 0 and 1 or -1), 0, 10)
 		NS:RefreshUI()
 	end)
-	wireSimpleTooltip(questRow, function(Lc) return Lc.WEEKLY_TT_TITLE end, function(Lc) return Lc.TT_SET_QUESTS_DESC end)
-	for _, qsub in ipairs({ qAutoBtn, qMinus, qPlus }) do
+	local function showQuestTip()
+		if not GameTooltip then return end
+		local Lc = NS.L
+		GameTooltip:SetOwner(questRow, "ANCHOR_RIGHT")
+		GameTooltip:ClearLines()
+		GameTooltip:AddLine(Lc.WEEKLY_TT_TITLE, theme.glow[1], theme.glow[2], theme.glow[3])
+		GameTooltip:AddLine(Lc.TT_SET_QUESTS_DESC, 0.85, 0.88, 0.94, true)
+		GameTooltip:AddLine(Lc.TT_QUEST_PTS_CLICK, 0.55, 0.82, 1.0, true)
+		GameTooltip:Show()
+	end
+	local function hideQuestTip() if GameTooltip then GameTooltip:Hide() end end
+	questRow:SetScript("OnEnter", showQuestTip)
+	questRow:SetScript("OnLeave", hideQuestTip)
+	for _, qsub in ipairs({ qAutoBtn, qMinus, qPlus, questSubBtn }) do
 		if qsub.HookScript then
-			qsub:HookScript("OnEnter", function()
-				if not GameTooltip then return end
-				GameTooltip:SetOwner(questRow, "ANCHOR_RIGHT")
-				GameTooltip:ClearLines()
-				GameTooltip:AddLine(NS.L.WEEKLY_TT_TITLE, theme.glow[1], theme.glow[2], theme.glow[3])
-				GameTooltip:AddLine(NS.L.TT_SET_QUESTS_DESC, 0.85, 0.88, 0.94, true)
-				GameTooltip:Show()
-			end)
-			qsub:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+			qsub:HookScript("OnEnter", showQuestTip)
+			qsub:HookScript("OnLeave", hideQuestTip)
 		end
 	end
 
@@ -1963,9 +2023,19 @@ RefreshHistoryTab = function(st, db)
 		end)
 	end
 
+	local maxMapScroll = math.max(0, nMaps - 3)
+	mapScroll = NS.Clamp(mapScroll, 0, maxMapScroll)
+	if ui.mapCount then
+		if nMaps > 3 then
+			ui.mapCount:SetText(string.format("%d-%d / %d", mapScroll + 1, math.min(nMaps, mapScroll + 3), nMaps))
+		else
+			ui.mapCount:SetText("")
+		end
+	end
+
 	for i = 1, 3 do
 		local row = ui.mapRows[i]
-		local mName = mapSortKeys[i]
+		local mName = mapSortKeys[mapScroll + i]
 		local ms = mName and st.byMap[mName]
 		if row and ms then
 			row._mapName = mName
@@ -2008,6 +2078,7 @@ RefreshHistoryTab = function(st, db)
 		local h = idx >= 1 and history[idx] or nil
 		if row and h then
 			row._matchData = h
+			row._matchIdx = idx
 			if row.stripe then
 				if h.win then
 					SetSolidColor(row.stripe, 0.22, 0.88, 0.48, 0.92)
@@ -2027,6 +2098,7 @@ RefreshHistoryTab = function(st, db)
 			row:Show()
 		elseif row then
 			row._matchData = nil
+			row._matchIdx = nil
 			row:Hide()
 		end
 	end

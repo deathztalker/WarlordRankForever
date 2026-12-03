@@ -242,6 +242,9 @@ LOCALES.enUS = {
 	TT_CLOSE_TIP = "Hide panel (/wr to reopen)",
 	TT_BADGE_CLICK = "Left-click: open Settings · Right-click: 100% Auto",
 	TT_SCROLL_HIST = "Scroll wheel to browse all matches",
+	TT_MATCH_DELETE = "Shift+Right-click: remove this match",
+	MATCH_REMOVED_FMT = "Removed match: %s (%s)",
+	TT_QUEST_PTS_CLICK = "Manual mode: click (-pts) to cycle 500 / 750 / 1000 per quest",
 
 	LOADED = "v%s loaded (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
 	SCAN_OK = "Scan complete:",
@@ -494,6 +497,9 @@ LOCALES.esES = {
 	TT_CLOSE_TIP = "Ocultar panel (/wr para abrir)",
 	TT_BADGE_CLICK = "Clic izq: abrir Ajustes · Clic der: 100% Auto",
 	TT_SCROLL_HIST = "Usa la rueda del ratón para ver más partidas",
+	TT_MATCH_DELETE = "Shift+Clic der: eliminar esta partida",
+	MATCH_REMOVED_FMT = "Partida eliminada: %s (%s)",
+	TT_QUEST_PTS_CLICK = "Modo manual: clic en (-pts) para rotar 500 / 750 / 1000 por misión",
 
 	LOADED = "v%s cargado (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
 	SCAN_OK = "Escaneo completado:",
@@ -746,6 +752,9 @@ LOCALES.ptBR = {
 	TT_CLOSE_TIP = "Ocultar painel (/wr para abrir)",
 	TT_BADGE_CLICK = "Clique esq: abrir Ajustes · Clique dir: 100% Auto",
 	TT_SCROLL_HIST = "Role o mouse para ver mais partidas",
+	TT_MATCH_DELETE = "Shift+Clique dir: remover esta partida",
+	MATCH_REMOVED_FMT = "Partida removida: %s (%s)",
+	TT_QUEST_PTS_CLICK = "Modo manual: clique em (-pts) para alternar 500 / 750 / 1000 por missão",
 
 	LOADED = "v%s carregado (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
 	SCAN_OK = "Escaneamento concluído:",
@@ -998,6 +1007,9 @@ LOCALES.deDE = {
 	TT_CLOSE_TIP = "Panel ausblenden (/wr öffnet)",
 	TT_BADGE_CLICK = "Linksklick: Einstellungen · Rechtsklick: 100% Auto",
 	TT_SCROLL_HIST = "Mausrad scrollen für weitere Spiele",
+	TT_MATCH_DELETE = "Shift+Rechtsklick: Spiel entfernen",
+	MATCH_REMOVED_FMT = "Spiel entfernt: %s (%s)",
+	TT_QUEST_PTS_CLICK = "Manuell: Klick auf (-Pkt) wechselt 500 / 750 / 1000 pro Quest",
 
 	LOADED = "v%s geladen (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
 	SCAN_OK = "Scan abgeschlossen:",
@@ -1250,6 +1262,9 @@ LOCALES.frFR = {
 	TT_CLOSE_TIP = "Masquer le panneau (/wr pour rouvrir)",
 	TT_BADGE_CLICK = "Clic gauche : Réglages · Clic droit : 100% Auto",
 	TT_SCROLL_HIST = "Molette pour parcourir tout l'historique",
+	TT_MATCH_DELETE = "Shift+Clic droit : supprimer ce match",
+	MATCH_REMOVED_FMT = "Match supprimé : %s (%s)",
+	TT_QUEST_PTS_CLICK = "Manuel : clic sur (-pts) pour alterner 500 / 750 / 1000 par quête",
 
 	LOADED = "v%s chargé (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
 	SCAN_OK = "Scan terminé :",
@@ -1502,6 +1517,9 @@ LOCALES.ruRU = {
 	TT_CLOSE_TIP = "Скрыть панель (/wr открыть)",
 	TT_BADGE_CLICK = "ЛКМ: Настройки · ПКМ: 100% Авто",
 	TT_SCROLL_HIST = "Колесо мыши для прокрутки матчей",
+	TT_MATCH_DELETE = "Shift+ПКМ: удалить этот матч",
+	MATCH_REMOVED_FMT = "Матч удалён: %s (%s)",
+	TT_QUEST_PTS_CLICK = "Вручную: клик по (-очк) меняет 500 / 750 / 1000 за квест",
 
 	LOADED = "v%s загружен (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
 	SCAN_OK = "Скан завершен:",
@@ -1754,6 +1772,9 @@ LOCALES.zhCN = {
 	TT_CLOSE_TIP = "隐藏面板 (/wr 重新打开)",
 	TT_BADGE_CLICK = "左键: 打开设置 · 右键: 100% 自动",
 	TT_SCROLL_HIST = "滚轮浏览全部历史战绩",
+	TT_MATCH_DELETE = "Shift+右键: 删除此条记录",
+	MATCH_REMOVED_FMT = "已删除记录: %s (%s)",
+	TT_QUEST_PTS_CLICK = "手动模式: 点击 (-点数) 切换每个任务 500 / 750 / 1000",
 
 	LOADED = "v%s 已加载 (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
 	SCAN_OK = "扫描完成:",
