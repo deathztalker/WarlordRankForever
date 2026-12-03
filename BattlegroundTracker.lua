@@ -114,6 +114,7 @@ local function FinishActiveMatch(qState, winner, now)
 
 	local mapName = qState.mapName or NS.L.UNKNOWN_MAP
 	local matchSec = (qState.matchStart and now >= qState.matchStart) and (now - qState.matchStart) or 0
+	qState.finalMatchSec = matchSec
 	local queueSec = qState.queueSec or 0
 	if queueSec < 5 and mapName and pendingQueueByMap[mapName] then
 		local cached = pendingQueueByMap[mapName]
@@ -179,7 +180,18 @@ end
 
 local function HasNonAVActiveOrQueued()
 	for _, q in pairs(queues) do
-		if (q.status == "queued" or q.status == "confirm" or q.status == "active") and not IsAlteracValley(q.mapName) then
+		if not IsAlteracValley(q.mapName) then
+			if q.status == "queued" or q.status == "confirm" or (q.status == "active" and not q.recorded) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function HasUnrecordedActiveMatch()
+	for _, q in pairs(queues) do
+		if q.status == "active" and not q.recorded then
 			return true
 		end
 	end
@@ -214,6 +226,7 @@ function NS:ProcessBattlefieldState(eventName, eventWinner)
 				q.queueSec = waited
 				q.queueSampled = false
 				q.matchStart = nil
+				q.finalMatchSec = nil
 				q.recorded = false
 				anyChanged = true
 				self:Debug(string.format("[%s] Cola #%d iniciada: %s (%s)", tostring(eventName), i, tostring(q.mapName or "?"), NS.FormatMMSS(waited)))
@@ -263,6 +276,7 @@ function NS:ProcessBattlefieldState(eventName, eventWinner)
 				end
 				local runSec = (prev ~= "confirm") and SafeInstanceRunSec() or 0
 				q.matchStart = now - runSec
+				q.finalMatchSec = nil
 				q.recorded = false
 				anyChanged = true
 				self:Debug(string.format("[%s] BG #%d iniciada: %s (cola %s)", tostring(eventName), i, tostring(q.mapName or "?"), NS.FormatMMSS(q.queueSec)))
@@ -285,6 +299,7 @@ function NS:ProcessBattlefieldState(eventName, eventWinner)
 				q.matchStart = nil
 				q.queueSec = 0
 				q.queueSampled = false
+				q.finalMatchSec = nil
 				q.recorded = false
 				anyChanged = true
 			end
@@ -349,7 +364,7 @@ function NS:GetLivePrimaryStatus()
 		if q then
 			if q.status == "active" and not aMap then
 				aMap = q.mapName or self.L.UNKNOWN_MAP
-				aElapsed = math.max(0, now - (q.matchStart or now))
+				aElapsed = (q.recorded and q.finalMatchSec) or math.max(0, now - (q.matchStart or now))
 			elseif q.status == "confirm" and not cMap then
 				cMap = q.mapName or self.L.UNKNOWN_MAP
 				cElapsed = q.queueSec or 0
@@ -384,7 +399,7 @@ function NS:GetLiveTimerInfo()
 		local q = queues[i]
 		if q then
 			if q.status == "active" then
-				local e = { state = "active", mapName = q.mapName or self.L.UNKNOWN_MAP, elapsed = math.max(0, now - (q.matchStart or now)) }
+				local e = { state = "active", mapName = q.mapName or self.L.UNKNOWN_MAP, elapsed = (q.recorded and q.finalMatchSec) or math.max(0, now - (q.matchStart or now)) }
 				table.insert(queuesList, e)
 				if not activeEntry then activeEntry = e end
 			elseif q.status == "confirm" then
@@ -441,7 +456,7 @@ function NS:InitTracker()
 				NS:AddActivePlayTime(stepSec)
 			end
 
-			if SafeBattlefieldWinner() ~= nil then
+			if HasUnrecordedActiveMatch() and SafeBattlefieldWinner() ~= nil then
 				NS:ProcessBattlefieldState("TICKER_WINNER")
 			else
 				local mainShown = NS.frame and NS.frame:IsShown()

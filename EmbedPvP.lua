@@ -62,11 +62,16 @@ local function RaiseEmbedLevels(host, ref)
 	embedRoot:SetFrameLevel(baseLvl)
 	if emb.left then emb.left:SetFrameLevel(baseLvl + 2) end
 	if emb.right then emb.right:SetFrameLevel(baseLvl + 2) end
-	for _, b in pairs({ emb.lCompactBtn, emb.wBtn, emb.lHKBtn, emb.rHKBtn, emb.modeBtn, emb.panelBtn, emb.syncBtn }) do
+	local list = emb.buttons
+	if not list then return end
+	for i = 1, #list do
+		local b = list[i]
 		if b then
 			b:SetFrameLevel(baseLvl + 6)
 			if b.EnableMouse then b:EnableMouse(true) end
-			if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp") end
+			if b.RegisterForClicks then
+				b:RegisterForClicks("LeftButtonUp")
+			end
 		end
 	end
 end
@@ -164,14 +169,42 @@ local function EnsureEmbedWidgets(host, ref)
 		barR14:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 		if UI.AttachHoverHighlight then UI.AttachHoverHighlight(barR14, 1.0, 0.92, 0.65, 0.06) end
 
-		local lStats = UI.MakeText(left, "GameFontHighlightSmall", "LEFT")
-		lStats:SetPoint("BOTTOMLEFT", 8, 15)
-		lStats:SetWidth(196)
+		local lStatsBtn = CreateFrame("Button", nil, left)
+		lStatsBtn:SetPoint("BOTTOMLEFT", 8, 15)
+		lStatsBtn:SetSize(196, 12)
+		local lStats = UI.MakeText(lStatsBtn, "GameFontHighlightSmall", "LEFT")
+		lStats:SetAllPoints()
 		lStats:SetTextColor(0.84, 0.86, 0.92)
+		lStatsBtn:SetScript("OnEnter", function(b)
+			if not GameTooltip then return end
+			local Lc = NS.L
+			local stCur = NS:ComputeStats()
+			local ptsUnit = Lc.PTS_UNIT or "pts"
+			GameTooltip:SetOwner(b, "ANCHOR_TOP")
+			GameTooltip:ClearLines()
+			GameTooltip:AddLine(Lc.TT_PERF_TITLE, theme.glow[1], theme.glow[2], theme.glow[3])
+			GameTooltip:AddDoubleLine(Lc.WINRATE .. ":", string.format("%.0f%% (%d%s-%d%s)", stCur.wrPct, stCur.wins, Lc.W_SHORT, stCur.losses, Lc.L_SHORT), 0.8, 0.8, 0.8, 1, 1, 1)
+			GameTooltip:AddDoubleLine(Lc.KPI_QUEUE_BG, string.format("%s / %s", NS.FormatMin(stCur.queueMin), NS.FormatMin(stCur.matchMin)), 0.8, 0.8, 0.8, 0.85, 0.92, 1.0)
+			GameTooltip:AddDoubleLine(Lc.TT_AVG_BG, string.format("%.1f %s (%.0f %s/h)", stCur.avgPts, ptsUnit, stCur.ptsPerHour, ptsUnit), 0.8, 0.8, 0.8, 0.45, 0.92, 0.60)
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine(Lc.TT_CLICK_SETTINGS, 0.55, 0.82, 1.0)
+			GameTooltip:Show()
+		end)
+		lStatsBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+		lStatsBtn:SetScript("OnClick", function()
+			local dbCur = NS:EnsureDB()
+			dbCur.activeTab = "settings"
+			dbCur.collapsed = false
+			dbCur.shown = true
+			if dbCur.docked and not (NS.HasVisiblePvPAnchor and NS:HasVisiblePvPAnchor()) then dbCur.docked = false end
+			if NS.UpdateDockLayout then NS:UpdateDockLayout() end
+			if NS.RefreshUI then NS:RefreshUI() end
+		end)
+		if UI.AttachHoverHighlight then UI.AttachHoverHighlight(lStatsBtn, 1.0, 0.92, 0.65, 0.12) end
 
 		local wBtn = CreateFrame("Button", nil, left)
 		wBtn:SetPoint("BOTTOMRIGHT", -8, 15)
-		wBtn:SetPoint("LEFT", lStats, "RIGHT", 4, 0)
+		wBtn:SetPoint("LEFT", lStatsBtn, "RIGHT", 4, 0)
 		wBtn:SetHeight(12)
 		local lWeekly = UI.MakeText(wBtn, "GameFontHighlightSmall", "RIGHT")
 		lWeekly:SetAllPoints()
@@ -213,6 +246,15 @@ local function EnsureEmbedWidgets(host, ref)
 		rightTopTrim:SetPoint("TOPRIGHT", -1, -1)
 		rightTopTrim:SetHeight(2)
 		UI.ApplyGradient(rightTopTrim, "HORIZONTAL", 0.96, 0.78, 0.28, 0.85, ac[1], ac[2], ac[3], 0.85)
+
+		local rStatusBtn = CreateFrame("Button", nil, right)
+		rStatusBtn:SetPoint("TOPLEFT", 6, -3)
+		rStatusBtn:SetPoint("TOPRIGHT", -6, -3)
+		rStatusBtn:SetHeight(30)
+		rStatusBtn:SetScript("OnEnter", function(b) if UI.ShowStatusTooltip then UI.ShowStatusTooltip(b) end end)
+		rStatusBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+		rStatusBtn:SetScript("OnClick", ToggleDashboard)
+		if UI.AttachHoverHighlight then UI.AttachHoverHighlight(rStatusBtn, theme.glow[1], theme.glow[2], theme.glow[3], 0.10) end
 
 		local rDot = right:CreateTexture(nil, "OVERLAY")
 		rDot:SetSize(6, 6)
@@ -330,12 +372,14 @@ local function EnsureEmbedWidgets(host, ref)
 		emb.barCap = barCap
 		emb.barR14 = barR14
 		emb.lStats = lStats
+		emb.lStatsBtn = lStatsBtn
 		emb.wBtn = wBtn
 		emb.lWeekly = lWeekly
 		emb.lHKBtn = lHKBtn
 		emb.lHK = lHK
 		emb.lMeta = lMeta
 		emb.right = right
+		emb.rStatusBtn = rStatusBtn
 		emb.rDot = rDot
 		emb.rDotPulse = rDotPulse
 		emb.rStatus = rStatus
@@ -349,6 +393,7 @@ local function EnsureEmbedWidgets(host, ref)
 		emb.modeBtn = modeBtn
 		emb.panelBtn = panelBtn
 		emb.syncBtn = syncBtn
+		emb.buttons = { lCompactBtn, wBtn, lHKBtn, lStatsBtn, rStatusBtn, rHKBtn, modeBtn, panelBtn, syncBtn }
 	end
 
 	if embedHost ~= host and not (_G.InCombatLockdown and _G.InCombatLockdown()) then
@@ -512,7 +557,10 @@ function NS:RefreshPvPEmbed()
 	end
 
 	emb.lStats:SetText(string.format("WR %.0f%% · %s/%s %s/%s", st.wrPct, L.QUEUE, L.BG_SHORT, NS.FormatMin(st.queueMin), NS.FormatMin(st.matchMin)))
-	if w.ready > 0 then
+	if not db.autoQuests then
+		emb.lWeekly:SetTextColor(0.45, 0.85, 1.0)
+		emb.lWeekly:SetText(string.format(L.EMB_WEEKLY_PROG, st.questBonus or 0))
+	elseif w.ready > 0 then
 		emb.lWeekly:SetTextColor(1.0, 0.88, 0.28)
 		emb.lWeekly:SetText(string.format(L.EMB_WEEKLY_READY, w.readyPts or 0))
 	elseif w.unpicked > 0 then

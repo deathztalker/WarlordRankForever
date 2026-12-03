@@ -24,6 +24,8 @@ local lastActiveTab = nil
 local lastShownRank = nil
 local pvpToggleBtn = nil
 local minimapBtn = nil
+local historyScroll = 0
+local RefreshHistoryTab
 
 -- Animator Lerp para StatusBars (solo corre mientras alguna barra esta interpolando)
 local lerpBars = {}
@@ -975,6 +977,16 @@ local function ShowProgressTooltip(barHolder, kind)
 			GameTooltip:AddDoubleLine(L.TT_WEEKLY_BONUS, string.format("-%d %s (%d %s)", st.questBonus, L.PTS_UNIT or "pts", st.effectiveQuests, L.QUESTS_SHORT), 0.8, 0.8, 0.8, 1, 0.82, 0.30)
 		end
 		GameTooltip:AddDoubleLine(L.TT_NET_REM, FormatGoalEstimate(st.cap, true, L.CAPPED_LABEL or L.DONE), 0.8, 0.8, 0.8, 0.45, 0.90, 1.0)
+		if st.cap.net > 0 and (w.secUntilReset or 0) > 3600 then
+			local reqH = st.cap.hours / (w.secUntilReset / 86400)
+			local pr, pg, pb = 0.35, 0.92, 0.55
+			if reqH > st.hoursPerDay * 1.5 then
+				pr, pg, pb = 1.0, 0.42, 0.35
+			elseif reqH > st.hoursPerDay then
+				pr, pg, pb = 1.0, 0.80, 0.25
+			end
+			GameTooltip:AddDoubleLine(L.TT_CAP_PACE_NEED, string.format("%.1fh/%s", reqH, L.DAY_SHORT or "d"), 0.8, 0.8, 0.8, pr, pg, pb)
+		end
 		GameTooltip:AddDoubleLine(L.WEEKLY_TT_RESET, NS.FormatResetCountdown(w.secUntilReset), 0.8, 0.8, 0.8, 0.72, 0.82, 0.96)
 	else
 		GameTooltip:AddLine(L.R14_GOAL, 1, 0.82, 0.25)
@@ -1198,6 +1210,10 @@ local function BuildOverviewTab(parent, theme, db)
 		db.activeTab = "settings"
 		NS:RefreshUI()
 	end)
+	kpiRate:SetScript("OnMouseUp", function(_, btn)
+		db.activeTab = (btn == "RightButton") and "history" or "settings"
+		NS:RefreshUI()
+	end)
 	kpiMode:SetScript("OnMouseUp", function(_, btn)
 		if btn == "RightButton" then
 			NS:RestoreAutoMode()
@@ -1255,6 +1271,12 @@ local function BuildOverviewTab(parent, theme, db)
 	local estRank = MakeEstimateRow(estBox, -6,  L.EST_RANK)
 	local estCap  = MakeEstimateRow(estBox, -23, L.EST_CAP)
 	local estR14  = MakeEstimateRow(estBox, -40, L.EST_R14)
+	for estKind, estRow in pairs({ rank = estRank, cap = estCap, r14 = estR14 }) do
+		estRow:EnableMouse(true)
+		AttachHoverHighlight(estRow, 1.0, 0.90, 0.50, 0.08)
+		estRow:SetScript("OnEnter", function(er) ShowProgressTooltip(er, estKind) end)
+		estRow:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	end
 
 	local estFoot = MakeText(estBox, "GameFontHighlightSmall", "LEFT")
 	estFoot:SetPoint("TOPLEFT", 10, -57)
@@ -1310,6 +1332,26 @@ local function MakeStatCell(parent, xOff, yOff, w, lblText, valColor)
 	return cell
 end
 
+local function ShowMapTooltip(row)
+	if not GameTooltip or not row or not row._mapStat then return end
+	local ms = row._mapStat
+	local L = NS.L
+	local theme = NS:GetTheme()
+	local mwr = (ms.total > 0) and (ms.wins * 100 / ms.total) or 0
+	local ptsUnit = L.PTS_UNIT or "pts"
+
+	GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+	GameTooltip:ClearLines()
+	GameTooltip:AddLine(row._mapName or L.UNKNOWN_MAP, theme.glow[1], theme.glow[2], theme.glow[3])
+	GameTooltip:AddDoubleLine(L.TT_GLOBAL, string.format("%d%s - %d%s (%.1f%%)", ms.wins, L.W_SHORT, ms.losses, L.L_SHORT, mwr), 0.8, 0.8, 0.8, 1, 1, 1)
+	GameTooltip:AddDoubleLine(L.TT_AVG_MATCH, NS.FormatMMSS(ms.avgMatchSec), 0.8, 0.8, 0.8, 0.92, 0.94, 0.98)
+	local qStr = ((tonumber(ms.avgQueueSec) or 0) >= 5) and NS.FormatMMSS(ms.avgQueueSec) or "-"
+	GameTooltip:AddDoubleLine(L.TT_AVG_QUEUE, qStr, 0.8, 0.8, 0.8, 0.45, 0.88, 1.0)
+	GameTooltip:AddDoubleLine(L.TT_AVG_BG, string.format("%.1f %s", ms.avgPts or 0, ptsUnit), 0.8, 0.8, 0.8, 1, 0.88, 0.45)
+	GameTooltip:AddDoubleLine(L.TT_MAP_TOTAL_PTS, string.format("+%s %s", NS.FormatNumber(ms.ptsSum or 0), ptsUnit), 0.8, 0.8, 0.8, 0.40, 0.92, 0.58)
+	GameTooltip:Show()
+end
+
 local function ShowMatchTooltip(row)
 	if not GameTooltip or not row or not row._matchData then return end
 	local h = row._matchData
@@ -1326,7 +1368,12 @@ local function ShowMatchTooltip(row)
 	GameTooltip:AddDoubleLine(L.TT_MATCH_REWARD, string.format("+%d %s (%s)", h.pts or 0, L.PTS_UNIT or "pts", bonusTag), 0.8, 0.8, 0.8, 1, 0.88, 0.40)
 	local qStr = ((tonumber(h.queueSec) or 0) >= 5) and NS.FormatMMSS(h.queueSec) or "-"
 	GameTooltip:AddDoubleLine(L.TT_MATCH_QUEUE, qStr, 0.8, 0.8, 0.8, 0.45, 0.88, 1.0)
+	-- Tooltip de duracion / cola / fecha / scroll de historial
 	GameTooltip:AddDoubleLine(L.TT_MATCH_DUR, NS.FormatMMSS(h.matchSec), 0.8, 0.8, 0.8, 0.92, 0.94, 0.98)
+	if #(NS:EnsureDB().history or {}) > 5 then
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine(L.TT_SCROLL_HIST, 0.55, 0.82, 1.0)
+	end
 	GameTooltip:Show()
 end
 
@@ -1368,6 +1415,8 @@ local function BuildHistoryTab(parent, theme)
 		row:SetHeight(19)
 		row:EnableMouse(true)
 		ApplyCardBackdrop(row, { 0.075, 0.08, 0.115, 0.92 }, { 0.04, 0.045, 0.07, 0.94 }, bd, 0.55)
+		row:SetScript("OnEnter", function(r) ShowMapTooltip(r) end)
+		row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 		AttachHoverHighlight(row, gl[1], gl[2], gl[3], 0.08)
 
 		local name = MakeText(row, "GameFontHighlightSmall", "LEFT")
@@ -1406,6 +1455,30 @@ local function BuildHistoryTab(parent, theme)
 	matchHdr:SetTextColor(gl[1], gl[2], gl[3])
 	ui.matchHdr = matchHdr
 
+	local matchCount = MakeText(parent, "GameFontHighlightSmall", "RIGHT")
+	matchCount:SetPoint("TOPRIGHT", -14, -158)
+	matchCount:SetWidth(90)
+	matchCount:SetTextColor(0.58, 0.72, 0.88)
+	ui.matchCount = matchCount
+
+	local function ScrollHistory(delta)
+		local dbCur = NS:EnsureDB()
+		local totalH = #(dbCur.history or {})
+		local maxScroll = math.max(0, totalH - 5)
+		local nextScroll = NS.Clamp(historyScroll - delta, 0, maxScroll)
+		if nextScroll ~= historyScroll then
+			historyScroll = nextScroll
+			if RefreshHistoryTab then
+				RefreshHistoryTab(NS:ComputeStats(), dbCur)
+			end
+		end
+	end
+
+	if parent.EnableMouseWheel then
+		parent:EnableMouseWheel(true)
+		parent:SetScript("OnMouseWheel", function(_, delta) ScrollHistory(delta) end)
+	end
+
 	ui.matchRows = {}
 	for i = 1, 5 do
 		local row = CreateFrame("Frame", nil, parent)
@@ -1413,6 +1486,10 @@ local function BuildHistoryTab(parent, theme)
 		row:SetPoint("TOPRIGHT", -12, -174 - (i - 1) * 20)
 		row:SetHeight(18)
 		row:EnableMouse(true)
+		if row.EnableMouseWheel then
+			row:EnableMouseWheel(true)
+			row:SetScript("OnMouseWheel", function(_, delta) ScrollHistory(delta) end)
+		end
 		ApplyCardBackdrop(row, { 0.07, 0.075, 0.105, 0.90 }, { 0.04, 0.04, 0.065, 0.92 }, bd, 0.45)
 		row:SetScript("OnEnter", function(r) ShowMatchTooltip(r) end)
 		row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -1848,7 +1925,7 @@ local function BuildSettingsTab(parent, theme, db)
 end
 
 local mapSortKeys = {}
-local function RefreshHistoryTab(st, db)
+RefreshHistoryTab = function(st, db)
 	local L = NS.L
 
 	-- Actualizar tarjeta de HK Totales y Estadisticas de Carrera
@@ -1891,6 +1968,8 @@ local function RefreshHistoryTab(st, db)
 		local mName = mapSortKeys[i]
 		local ms = mName and st.byMap[mName]
 		if row and ms then
+			row._mapName = mName
+			row._mapStat = ms
 			local mwr = (ms.total > 0) and (ms.wins * 100 / ms.total) or 0
 			row.name:SetText(mName)
 			row.bar:SetValue(mwr)
@@ -1904,15 +1983,28 @@ local function RefreshHistoryTab(st, db)
 			row.stat:SetText(string.format("%d%s-%d%s (%.0f%%) · %s", ms.wins, L.W_SHORT, ms.losses, L.L_SHORT, mwr, NS.FormatMMSS(ms.avgMatchSec)))
 			row:Show()
 		elseif row then
+			row._mapName = nil
+			row._mapStat = nil
 			row:Hide()
 		end
 	end
 
 	local history = db.history or {}
 	local totalH = #history
+	local maxScroll = math.max(0, totalH - 5)
+	historyScroll = NS.Clamp(historyScroll, 0, maxScroll)
+	if ui.matchCount then
+		if totalH > 5 then
+			ui.matchCount:SetText(string.format("%d-%d / %d", historyScroll + 1, math.min(totalH, historyScroll + 5), totalH))
+		elseif totalH > 0 then
+			ui.matchCount:SetText(string.format("%d %s", totalH, L.BG_SHORT))
+		else
+			ui.matchCount:SetText("")
+		end
+	end
 	for i = 1, 5 do
 		local row = ui.matchRows[i]
-		local idx = totalH - i + 1
+		local idx = totalH - historyScroll - i + 1
 		local h = idx >= 1 and history[idx] or nil
 		if row and h then
 			row._matchData = h
@@ -2398,7 +2490,10 @@ local function ShowMinimapTooltip(btn)
 	GameTooltip:AddLine("|cff" .. theme.classHex .. "Warlord|r|cffffcc33Rank|r |cff55ccffForever|r v" .. NS.VERSION .. " · " .. theme.className)
 	local rankTitle = (db.rankNumber or 0) > 0 and string.format(L.RANK_FMT, db.rankNumber, db.rankName or "") or L.RANK_UNKNOWN
 	GameTooltip:AddDoubleLine(L.TT_CUR, rankTitle, 0.8, 0.8, 0.8, 1, 0.84, 0.28)
-	GameTooltip:AddDoubleLine(L.NEXT_RANK .. ":", string.format("%d / %d", st.rankCur, st.rankMax), 0.8, 0.8, 0.8, 1, 1, 1)
+	local nextRankText = ((db.rankNumber or 0) >= 14 or st.isR14)
+		and "|cff44ee66MAX (100%)|r"
+		or string.format("%d / %d", st.rankCur, st.rankMax)
+	GameTooltip:AddDoubleLine(L.NEXT_RANK .. ":", nextRankText, 0.8, 0.8, 0.8, 1, 1, 1)
 	GameTooltip:AddDoubleLine(L.WEEKLY_CAP .. ":", string.format("%d / %d (%.0f%%)", st.totalPts, st.weeklyCap, (st.totalPts * 100 / math.max(1, st.weeklyCap))), 0.8, 0.8, 0.8, 0.45, 0.90, 1.0)
 	GameTooltip:AddDoubleLine(L.R14_GOAL .. ":", string.format("%d / %d (%d %s)", st.totalPts, st.r14Target, st.r14.bgs, L.BG_SHORT), 0.8, 0.8, 0.8, 1, 0.88, 0.45)
 	GameTooltip:AddDoubleLine(L.HK_LIFETIME, string.format("%s (%s %s)", NS.FormatNumber(st.hkLifetime), L.TODAY_SHORT, NS.FormatNumber(st.hkToday)), 0.8, 0.8, 0.8, 1, 0.86, 0.30)
@@ -2428,17 +2523,19 @@ function NS:UpdateMinimapBadge()
 	if not minimapBtn or not minimapBtn.dot then return end
 	local state = self.GetLivePrimaryStatus and self:GetLivePrimaryStatus() or "idle"
 	local w = self:GetWeeklySummary()
-	local shouldPulse = false
+	local pulseSpeed = nil
 	if state == "confirm" or w.ready > 0 then
 		SetSolidColor(minimapBtn.dot, 1.0, 0.84, 0.16, 1)
 		minimapBtn.dot:Show()
-		shouldPulse = true
+		pulseSpeed = 0.42
 	elseif state == "active" then
 		SetSolidColor(minimapBtn.dot, 0.96, 0.30, 0.24, 1)
 		minimapBtn.dot:Show()
+		pulseSpeed = 0.75
 	elseif state == "queued" then
 		SetSolidColor(minimapBtn.dot, 0.25, 0.80, 1.0, 1)
 		minimapBtn.dot:Show()
+		pulseSpeed = 1.15
 	elseif w.unpicked > 0 then
 		SetSolidColor(minimapBtn.dot, 1.0, 0.58, 0.12, 1)
 		minimapBtn.dot:Show()
@@ -2447,7 +2544,8 @@ function NS:UpdateMinimapBadge()
 	end
 
 	if minimapBtn.dotPulse then
-		if shouldPulse then
+		if pulseSpeed then
+			SetPulseSpeed(minimapBtn.dotPulse, pulseSpeed)
 			minimapBtn.dotPulse:Play()
 		else
 			minimapBtn.dotPulse:Stop()
@@ -2672,6 +2770,13 @@ function NS:InitUI()
 		db.shown = false
 		NS:UpdateDockLayout()
 	end)
+	closeBtn:SetScript("OnEnter", function(btn)
+		if not GameTooltip then return end
+		GameTooltip:SetOwner(btn, "ANCHOR_TOP")
+		GameTooltip:SetText(NS.L.TT_CLOSE_TIP)
+		GameTooltip:Show()
+	end)
+	closeBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
 	local collapseBtn = MakeFlatButton(f, 18, 18, "-", theme)
 	collapseBtn:SetPoint("RIGHT", closeBtn, "LEFT", -3, 0)
@@ -2679,6 +2784,13 @@ function NS:InitUI()
 		db.collapsed = not db.collapsed
 		NS:RefreshUI()
 	end)
+	collapseBtn:SetScript("OnEnter", function(btn)
+		if not GameTooltip then return end
+		GameTooltip:SetOwner(btn, "ANCHOR_TOP")
+		GameTooltip:SetText(NS.L.TT_COLLAPSE_TIP)
+		GameTooltip:Show()
+	end)
+	collapseBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
 	local dockBtn = MakeFlatButton(f, 18, 18, "F", theme)
 	dockBtn:SetPoint("RIGHT", collapseBtn, "LEFT", -3, 0)
@@ -2722,6 +2834,38 @@ function NS:InitUI()
 	autoBadge:SetPoint("RIGHT", scanBtn, "LEFT", -5, 8)
 	autoBadge:SetWidth(58)
 	autoBadge:SetText(L.BADGE_AUTO)
+
+	local autoBadgeBtn = CreateFrame("Button", nil, f)
+	autoBadgeBtn:SetAllPoints(autoBadge)
+	autoBadgeBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	autoBadgeBtn:SetScript("OnClick", function(_, mouseBtn)
+		if mouseBtn == "RightButton" then
+			NS:RestoreAutoMode()
+			NS.Print(NS.L.AUTO_OK)
+		else
+			db.collapsed = false
+			db.activeTab = "settings"
+			NS:RefreshUI()
+		end
+	end)
+	autoBadgeBtn:SetScript("OnEnter", function(btn)
+		if not GameTooltip then return end
+		local Lc = NS.L
+		local stCur = NS:ComputeStats()
+		GameTooltip:SetOwner(btn, "ANCHOR_TOP")
+		GameTooltip:ClearLines()
+		GameTooltip:AddLine(Lc.TT_SET_SOURCE_TITLE, theme.glow[1], theme.glow[2], theme.glow[3])
+		GameTooltip:AddDoubleLine(Lc.KPI_MODE .. ":", FormatSettingSourceTag(Lc, db.autoMode, true), 0.8, 0.8, 0.8, 1, 1, 1)
+		GameTooltip:AddDoubleLine(Lc.QUESTS_LABEL, FormatSettingSourceTag(Lc, db.autoQuests, true), 0.8, 0.8, 0.8, 1, 1, 1)
+		GameTooltip:AddDoubleLine(Lc.WINRATE .. ":", FormatSettingSourceTag(Lc, stCur.autoWR, stCur.hasRealWR), 0.8, 0.8, 0.8, 1, 1, 1)
+		GameTooltip:AddDoubleLine(Lc.QUEUE .. ":", FormatSettingSourceTag(Lc, stCur.autoQueue, stCur.hasRealQueue), 0.8, 0.8, 0.8, 1, 1, 1)
+		GameTooltip:AddDoubleLine(Lc.MATCH .. ":", FormatSettingSourceTag(Lc, stCur.autoMatch, stCur.hasRealMatch), 0.8, 0.8, 0.8, 1, 1, 1)
+		GameTooltip:AddDoubleLine(Lc.HOURS_DAY .. ":", FormatSettingSourceTag(Lc, db.autoHours ~= false, stCur.usingAutoHours), 0.8, 0.8, 0.8, 1, 1, 1)
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine(Lc.TT_BADGE_CLICK, 0.55, 0.82, 1.0)
+		GameTooltip:Show()
+	end)
+	autoBadgeBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
 	local title = MakeText(f, "GameFontNormal", "LEFT")
 	title:SetPoint("TOPLEFT", crestFrame, "TOPRIGHT", 8, 0)

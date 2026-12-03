@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "4.6.0"
+NS.VERSION = "4.6.1"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -1361,10 +1361,11 @@ function NS:ComputeStats()
 			local mName = h.map or self.L.UNKNOWN_MAP
 			local mStat = byMap[mName]
 			if not mStat then
-				mStat = { wins = 0, losses = 0, total = 0, matchSum = 0, matchCnt = 0 }
+				mStat = { wins = 0, losses = 0, total = 0, matchSum = 0, matchCnt = 0, queueSum = 0, queueCnt = 0, ptsSum = 0 }
 				byMap[mName] = mStat
 			end
 			mStat.total = mStat.total + 1
+			mStat.ptsSum = mStat.ptsSum + (tonumber(h.pts) or 0)
 
 			if h.win then
 				wins = wins + 1
@@ -1376,6 +1377,10 @@ function NS:ComputeStats()
 			if type(h.queueSec) == "number" and h.queueSec > 0 then
 				qSum = qSum + h.queueSec
 				qCount = qCount + 1
+				if h.queueSec >= 5 then
+					mStat.queueSum = mStat.queueSum + h.queueSec
+					mStat.queueCnt = mStat.queueCnt + 1
+				end
 			end
 			if type(h.matchSec) == "number" and h.matchSec > 0 then
 				mSum = mSum + h.matchSec
@@ -1388,6 +1393,8 @@ function NS:ComputeStats()
 
 	for _, ms in pairs(byMap) do
 		ms.avgMatchSec = (ms.matchCnt > 0) and (ms.matchSum / ms.matchCnt) or 0
+		ms.avgQueueSec = (ms.queueCnt > 0) and (ms.queueSum / ms.queueCnt) or 0
+		ms.avgPts = (ms.total > 0) and (ms.ptsSum / ms.total) or 0
 	end
 
 	local qsSum, qsCount = 0, #qSamples

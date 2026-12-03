@@ -1,5 +1,17 @@
 # Changelog
 
+## v4.6.1
+- **Post-Match Scoreboard Guard & Frozen Timer (`BattlegroundTracker.lua`):**
+  - Fixed a subtle inaccuracy where sitting on the post-match BG scoreboard kept incrementing `dailyPlaySec` / active playtime, kept ticking the live match timer past match end, and kept firing `TICKER_WINNER` every second.
+  - Added `HasUnrecordedActiveMatch()` and `finalMatchSec` so the timer freezes cleanly at the recorded match duration, active playtime stops immediately at match end, and idle scoreboard ticker checks are skipped.
+- **Scrollable Match History & Per-Map Tooltips (`UI.lua`, `Core.lua`, `Locale.lua`):**
+  - Added mouse-wheel scrolling across **Recent Matches** (`historyScroll`) with a live range indicator (`1-5 / N`) so every recorded match can be browsed directly in the History tab.
+  - Extended `NS:ComputeStats()` per-map metrics (`avgQueueSec`, `avgPts`, `ptsSum`) and added rich hover tooltips (`ShowMapTooltip`) on every row in **Map Breakdown**.
+- **Weekly Cap Pace Indicator, Minimap Polish & Interactive Controls (`UI.lua`, `EmbedPvP.lua`):**
+  - Added dynamic `TT_CAP_PACE_NEED` (`h/day` needed before weekly reset, color-coded green/amber/red against your pace) inside the Weekly Cap tooltip.
+  - Made Overview projection rows (`estRank`, `estCap`, `estR14`) and `kpiRate` interactive, added tooltips to `closeBtn` and `collapseBtn`, made the header status badge (`AUTO`/`MANUAL`) clickable (Left: Settings, Right: Restore 100% Auto) with a full active-source breakdown tooltip, showed `MAX (100%)` in the minimap tooltip at Rank 14, and added active/queued pulse speeds to `UpdateMinimapBadge`.
+  - Fixed embedded `lWeekly` when `autoQuests` is in manual mode (`EMB_WEEKLY_PROG`), added interactive hover tooltips & click shortcuts on embedded telemetry (`rStatusBtn`) and averages (`lStatsBtn`), and cached `emb.buttons` in `RaiseEmbedLevels` for zero-allocation refreshes.
+
 ## v4.6.0
 - **Settings & Time-Calculation Engine Overhaul (`Core.lua`, `UI.lua`, `EmbedPvP.lua`, `Locale.lua`):**
   - Added independent per-metric `Auto` / `Man` toggles (`autoWR`, `autoQueue`, `autoMatch`, `autoHours`) with backward-compatible `settingsSchemaVer = 1` migration: adjusting a single metric (such as **Winrate**) no longer discards real measured **Queue** or **Match** averages, and seeds the manual override from your current real average instead of jumping to stale defaults.
