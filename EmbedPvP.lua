@@ -511,7 +511,7 @@ function NS:RefreshPvPEmbed()
 		UI.SetBarFillGradient(emb.barR14, theme.factionColor[1], theme.factionColor[2], theme.factionColor[3])
 	end
 
-	emb.lStats:SetText(string.format("WR %.0f%% · %s/%s %.0fm/%.1fm", st.wrPct, L.QUEUE, L.BG_SHORT, st.queueMin, st.matchMin))
+	emb.lStats:SetText(string.format("WR %.0f%% · %s/%s %s/%s", st.wrPct, L.QUEUE, L.BG_SHORT, NS.FormatMin(st.queueMin), NS.FormatMin(st.matchMin)))
 	if w.ready > 0 then
 		emb.lWeekly:SetTextColor(1.0, 0.88, 0.28)
 		emb.lWeekly:SetText(string.format(L.EMB_WEEKLY_READY, w.readyPts or 0))

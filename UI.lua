@@ -502,33 +502,61 @@ local function MakeEstimateRow(parent, yOff, nameText)
 	return row
 end
 
-local function MakeStepperRow(parent, yOff, labelText, theme, onDelta)
+local function MakeStepperRow(parent, yOff, labelText, theme, onDelta, onToggleAuto, onTooltip)
 	local row = CreateFrame("Frame", nil, parent)
 	row:SetPoint("TOPLEFT", 10, yOff)
 	row:SetPoint("TOPRIGHT", -10, yOff)
-	row:SetHeight(22)
+	row:SetHeight(21)
+	row:EnableMouse(true)
+	if row.EnableMouseWheel then row:EnableMouseWheel(true) end
+	AttachHoverHighlight(row, theme.glow[1], theme.glow[2], theme.glow[3], 0.06)
 
-	local lbl = MakeText(row, "GameFontHighlightSmall", "LEFT")
-	lbl:SetPoint("LEFT", 0, 0)
-	lbl:SetWidth(148)
-	lbl:SetText(labelText)
-	lbl:SetTextColor(0.86, 0.88, 0.92)
-
-	local plus = MakeFlatButton(row, 22, 18, "+", theme)
+	local plus = MakeFlatButton(row, 20, 18, "+", theme)
 	plus:SetPoint("RIGHT", 0, 0)
-	plus:SetScript("OnClick", function() onDelta(1) end)
+	plus:SetScript("OnClick", function() onDelta(1, IsShiftKeyDown and IsShiftKeyDown()) end)
 
 	local val = MakeText(row, "GameFontHighlightSmall", "CENTER")
 	val:SetPoint("RIGHT", plus, "LEFT", -3, 0)
-	val:SetWidth(64)
+	val:SetWidth(54)
 	val:SetText("0")
 
-	local minus = MakeFlatButton(row, 22, 18, "-", theme)
+	local minus = MakeFlatButton(row, 20, 18, "-", theme)
 	minus:SetPoint("RIGHT", val, "LEFT", -3, 0)
-	minus:SetScript("OnClick", function() onDelta(-1) end)
+	minus:SetScript("OnClick", function() onDelta(-1, IsShiftKeyDown and IsShiftKeyDown()) end)
+
+	local autoBtn = MakeFlatButton(row, 38, 18, NS.L.QUESTS_AUTO, theme)
+	autoBtn:SetPoint("RIGHT", minus, "LEFT", -4, 0)
+	if onToggleAuto then
+		autoBtn:SetScript("OnClick", onToggleAuto)
+	end
+
+	local lbl = MakeText(row, "GameFontHighlightSmall", "LEFT")
+	lbl:SetPoint("LEFT", 2, 0)
+	lbl:SetPoint("RIGHT", autoBtn, "LEFT", -4, 0)
+	lbl:SetText(labelText)
+	lbl:SetTextColor(0.86, 0.88, 0.92)
+
+	row:SetScript("OnMouseWheel", function(_, delta)
+		onDelta(delta > 0 and 1 or -1, IsShiftKeyDown and IsShiftKeyDown())
+	end)
+	if onTooltip then
+		local function showTip() onTooltip(row) end
+		local function hideTip() if GameTooltip then GameTooltip:Hide() end end
+		row:SetScript("OnEnter", showTip)
+		row:SetScript("OnLeave", hideTip)
+		for _, sub in ipairs({ autoBtn, minus, plus }) do
+			if sub.HookScript then
+				sub:HookScript("OnEnter", showTip)
+				sub:HookScript("OnLeave", hideTip)
+			end
+		end
+	end
 
 	row.label = lbl
 	row.value = val
+	row.autoBtn = autoBtn
+	row.minus = minus
+	row.plus = plus
 	return row
 end
 
@@ -1036,9 +1064,46 @@ local function ShowKPITooltip(card, kind)
 		GameTooltip:AddLine(L.TT_MODE_TITLE, theme.glow[1], theme.glow[2], theme.glow[3])
 		GameTooltip:AddDoubleLine(L.TT_PTS_WL, string.format("+%d / +%d", st.ptsWin, st.ptsLoss), 0.8, 0.8, 0.8, 1, 0.88, 0.40)
 		GameTooltip:AddDoubleLine(L.TT_MODE_DETECT, db.autoMode and L.AUTO_TAG or L.MANUAL_TAG, 0.8, 0.8, 0.8, 0.45, 0.92, 0.58)
-		GameTooltip:AddDoubleLine(L.HOURS_DAY .. ":", string.format("%.1fh (%s)", st.hoursPerDay, st.usingAutoHours and L.MEASURED_TAG or L.MANUAL_TAG), 0.8, 0.8, 0.8, 1, 1, 1)
+		GameTooltip:AddDoubleLine(L.HOURS_DAY .. ":", string.format("%.1fh/%s (%s)", st.hoursPerDay, L.DAY_SHORT or "d", st.usingAutoHours and L.MEASURED_TAG or L.MANUAL_TAG), 0.8, 0.8, 0.8, 1, 1, 1)
 		GameTooltip:AddLine(" "); GameTooltip:AddLine(L.TT_MODE_CLICK, 0.55, 0.82, 1.0)
 	end
+	GameTooltip:Show()
+end
+
+local function FormatSettingSourceTag(L, isAuto, hasReal)
+	if not isAuto then return "|cff55b5ff" .. L.MANUAL_TAG .. "|r" end
+	if hasReal then return "|cff44ee66" .. L.MEASURED_TAG .. "|r" end
+	return "|cffffcc33" .. (L.TT_FALLBACK_TAG or L.BASE_TAG) .. "|r"
+end
+
+local function ShowSettingStepperTooltip(anchorFrame, kind)
+	if not GameTooltip then return end
+	local db = NS:EnsureDB()
+	local L = NS.L
+	local st = NS:ComputeStats()
+	local theme = NS:GetTheme()
+
+	GameTooltip:SetOwner(anchorFrame, "ANCHOR_RIGHT")
+	GameTooltip:ClearLines()
+	if kind == "wr" then
+		GameTooltip:AddLine(L.WINRATE, theme.glow[1], theme.glow[2], theme.glow[3])
+		GameTooltip:AddDoubleLine(L.TT_ACTIVE_SOURCE, FormatSettingSourceTag(L, st.autoWR, st.hasRealWR) .. string.format(" (%.0f%%)", st.wrPct), 0.8, 0.8, 0.8, 1, 1, 1)
+		GameTooltip:AddDoubleLine(L.TT_MEASURED_VAL, st.realWR and string.format("%.1f%% (%d%s-%d%s)", st.realWR * 100, st.wins, L.W_SHORT, st.losses, L.L_SHORT) or L.NO_DATA_TAG, 0.8, 0.8, 0.8, 0.88, 0.92, 0.98)
+	elseif kind == "queue" then
+		GameTooltip:AddLine(L.QUEUE, theme.glow[1], theme.glow[2], theme.glow[3])
+		GameTooltip:AddDoubleLine(L.TT_ACTIVE_SOURCE, FormatSettingSourceTag(L, st.autoQueue, st.hasRealQueue) .. " (" .. NS.FormatMin(st.queueMin) .. ")", 0.8, 0.8, 0.8, 1, 1, 1)
+		GameTooltip:AddDoubleLine(L.TT_MEASURED_VAL, st.realQueueMin and string.format("%.1fm (%d %s)", st.realQueueMin, st.queueSamples or 0, L.TT_SAMPLES) or L.NO_DATA_TAG, 0.8, 0.8, 0.8, 0.88, 0.92, 0.98)
+	elseif kind == "match" then
+		GameTooltip:AddLine(L.MATCH, theme.glow[1], theme.glow[2], theme.glow[3])
+		GameTooltip:AddDoubleLine(L.TT_ACTIVE_SOURCE, FormatSettingSourceTag(L, st.autoMatch, st.hasRealMatch) .. " (" .. NS.FormatMin(st.matchMin) .. ")", 0.8, 0.8, 0.8, 1, 1, 1)
+		GameTooltip:AddDoubleLine(L.TT_MEASURED_VAL, st.realMatchMin and string.format("%.1fm (%d %s)", st.realMatchMin, st.totalMatches or 0, L.BG_SHORT) or L.NO_DATA_TAG, 0.8, 0.8, 0.8, 0.88, 0.92, 0.98)
+	elseif kind == "hours" then
+		GameTooltip:AddLine(L.HOURS_DAY, theme.glow[1], theme.glow[2], theme.glow[3])
+		GameTooltip:AddDoubleLine(L.TT_ACTIVE_SOURCE, FormatSettingSourceTag(L, db.autoHours ~= false, st.usingAutoHours) .. string.format(" (%.1fh/%s)", st.hoursPerDay, L.DAY_SHORT or "d"), 0.8, 0.8, 0.8, 1, 1, 1)
+		GameTooltip:AddDoubleLine(L.TT_MEASURED_VAL, st.realHoursPerDay and string.format("%.1fh/%s (%s / %d%s)", st.realHoursPerDay, L.DAY_SHORT or "d", NS.FormatHours((st.totalPlaySec or 0) / 3600), st.paceDays or st.activeDays or 0, L.DAY_SHORT or "d") or L.NO_DATA_TAG, 0.8, 0.8, 0.8, 0.88, 0.92, 0.98)
+	end
+	GameTooltip:AddLine(" ")
+	GameTooltip:AddLine(L.TT_SET_STEP_HINT, 0.55, 0.82, 1.0, true)
 	GameTooltip:Show()
 end
 
@@ -1456,34 +1521,63 @@ end
 local function BuildSettingsTab(parent, theme, db)
 	local L = NS.L
 	local bd = theme.border
+	local ac, gl = theme.accent, theme.glow
 
-	local modeBtn = MakeFlatButton(parent, 172, 22, L.MODE_NORMAL, theme)
-	modeBtn:SetPoint("TOPLEFT", 12, -4)
+	local function wireSimpleTooltip(btn, getTitle, getDesc)
+		btn:SetScript("OnEnter", function(b)
+			if not GameTooltip then return end
+			GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+			GameTooltip:ClearLines()
+			GameTooltip:AddLine(getTitle(NS.L), theme.glow[1], theme.glow[2], theme.glow[3])
+			GameTooltip:AddLine(getDesc(NS.L), 0.85, 0.88, 0.94, true)
+			GameTooltip:Show()
+		end)
+		btn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	end
+
+	local modeBtn = MakeFlatButton(parent, 172, 21, L.MODE_NORMAL, theme)
+	modeBtn:SetPoint("TOPLEFT", 12, -3)
 	modeBtn:SetScript("OnClick", function()
 		db.autoMode = false
 		db.bonusMode = not db.bonusMode
 		NS:RefreshUI()
 	end)
+	wireSimpleTooltip(modeBtn, function(Lc) return Lc.TT_MODE_TITLE end, function(Lc) return Lc.TT_SET_MODE_DESC end)
 
-	local sourceBtn = MakeFlatButton(parent, 172, 22, L.STATS_REAL, theme)
-	sourceBtn:SetPoint("TOPRIGHT", -12, -4)
+	local sourceBtn = MakeFlatButton(parent, 172, 21, L.STATS_REAL, theme)
+	sourceBtn:SetPoint("TOPRIGHT", -12, -3)
 	sourceBtn:SetScript("OnClick", function()
-		db.useRealStats = not db.useRealStats
+		local stCur = NS:ComputeStats()
+		if stCur.isAllRealAuto then
+			if stCur.hasRealWR then db.manualWinrate = math.floor(stCur.wrPct + 0.5) end
+			if stCur.hasRealQueue then db.manualQueueMin = math.floor(stCur.queueMin * 2 + 0.5) / 2 end
+			if stCur.hasRealMatch then db.manualMatchMin = math.floor(stCur.matchMin + 0.5) end
+			db.autoWR = false
+			db.autoQueue = false
+			db.autoMatch = false
+		else
+			db.autoWR = true
+			db.autoQueue = true
+			db.autoMatch = true
+		end
+		if NS.SyncRealStatsFlag then NS:SyncRealStatsFlag() end
 		NS:RefreshUI()
 	end)
+	wireSimpleTooltip(sourceBtn, function(Lc) return Lc.TT_SET_SOURCE_TITLE end, function(Lc) return Lc.TT_SET_SOURCE_DESC end)
 
 	local embOn = (db.embedPvP ~= false)
-	local embedBtn = MakeFlatButton(parent, 172, 22, L.EMBED_LABEL .. ": " .. (embOn and "ON" or "OFF"), theme)
-	embedBtn:SetPoint("TOPLEFT", 12, -30)
+	local embedBtn = MakeFlatButton(parent, 172, 21, L.EMBED_LABEL .. ": " .. (embOn and "ON" or "OFF"), theme)
+	embedBtn:SetPoint("TOPLEFT", 12, -27)
 	embedBtn:SetScript("OnClick", function()
 		db.embedPvP = not (db.embedPvP ~= false)
 		if NS.RefreshPvPEmbed then NS:RefreshPvPEmbed() end
 		NS:RefreshUI()
 		NS.Print(db.embedPvP and NS.L.EMBED_ON or NS.L.EMBED_OFF)
 	end)
+	wireSimpleTooltip(embedBtn, function(Lc) return Lc.EMBED_LABEL end, function(Lc) return Lc.TT_SET_EMBED_DESC end)
 
-	local minimapBtnOpt = MakeFlatButton(parent, 172, 22, L.MINIMAP_LABEL .. ": ON", theme)
-	minimapBtnOpt:SetPoint("TOPRIGHT", -12, -30)
+	local minimapBtnOpt = MakeFlatButton(parent, 172, 21, L.MINIMAP_LABEL .. ": ON", theme)
+	minimapBtnOpt:SetPoint("TOPRIGHT", -12, -27)
 	minimapBtnOpt:SetScript("OnClick", function()
 		db.minimap = db.minimap or { hide = false, angle = 220 }
 		db.minimap.hide = not db.minimap.hide
@@ -1491,9 +1585,10 @@ local function BuildSettingsTab(parent, theme, db)
 		NS:RefreshUI()
 		NS.Print(db.minimap.hide and NS.L.MINIMAP_HIDDEN or NS.L.MINIMAP_SHOWN)
 	end)
+	wireSimpleTooltip(minimapBtnOpt, function(Lc) return Lc.MINIMAP_LABEL end, function(Lc) return Lc.TT_SET_MINIMAP_DESC end)
 
-	local langBtn = MakeFlatButton(parent, WIN_W - 24, 22, L.LANG_LABEL .. ": Auto", theme, true)
-	langBtn:SetPoint("TOPLEFT", 12, -56)
+	local langBtn = MakeFlatButton(parent, WIN_W - 24, 21, L.LANG_LABEL .. ": Auto", theme, true)
+	langBtn:SetPoint("TOPLEFT", 12, -51)
 	langBtn.text:SetTextColor(1.0, 0.88, 0.42)
 	langBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	langBtn:SetScript("OnClick", function(_, mouseBtn)
@@ -1519,89 +1614,214 @@ local function BuildSettingsTab(parent, theme, db)
 	langBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
 	local panel = CreateFrame("Frame", nil, parent)
-	panel:SetPoint("TOPLEFT", 12, -84)
-	panel:SetPoint("TOPRIGHT", -12, -84)
-	panel:SetHeight(196)
+	panel:SetPoint("TOPLEFT", 12, -76)
+	panel:SetPoint("TOPRIGHT", -12, -76)
+	panel:SetHeight(222)
 	ApplyCardBackdrop(panel, { 0.08, 0.075, 0.115, 0.95 }, { 0.04, 0.035, 0.06, 0.98 }, bd, 0.85)
+	AddCornerAccents(panel, 0.80, 0.64, 0.26, 0.55, 5)
 
 	local questRow = CreateFrame("Frame", nil, panel)
-	questRow:SetPoint("TOPLEFT", 10, -10)
-	questRow:SetPoint("TOPRIGHT", -10, -10)
-	questRow:SetHeight(22)
+	questRow:SetPoint("TOPLEFT", 10, -8)
+	questRow:SetPoint("TOPRIGHT", -10, -8)
+	questRow:SetHeight(21)
+	questRow:EnableMouse(true)
+	if questRow.EnableMouseWheel then questRow:EnableMouseWheel(true) end
+	AttachHoverHighlight(questRow, theme.glow[1], theme.glow[2], theme.glow[3], 0.06)
 
-	local questLbl = MakeText(questRow, "GameFontHighlightSmall", "LEFT")
-	questLbl:SetPoint("LEFT", 0, 0)
-	questLbl:SetWidth(154)
-	questLbl:SetText(L.QUESTS_LABEL)
-	questLbl:SetTextColor(0.92, 0.85, 0.70)
+	local questSub = MakeText(questRow, "GameFontHighlightSmall", "RIGHT")
+	questSub:SetPoint("RIGHT", 0, 0)
+	questSub:SetWidth(50)
+	questSub:SetText("(-0)")
+	questSub:SetTextColor(0.45, 0.90, 0.55)
 
-	local qAutoBtn = MakeFlatButton(questRow, 34, 18, L.QUESTS_AUTO, theme)
-	qAutoBtn:SetPoint("LEFT", questLbl, "RIGHT", 2, 0)
-	qAutoBtn:SetScript("OnClick", function()
-		db.autoQuests = not db.autoQuests
-		if db.autoQuests and NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
-		NS:RefreshUI()
-	end)
-
-	local qMinus = MakeFlatButton(questRow, 18, 18, "-", theme)
-	qMinus:SetPoint("LEFT", qAutoBtn, "RIGHT", 3, 0)
-	qMinus:SetScript("OnClick", function()
-		db.autoQuests = false
-		db.pendingQuests = NS.Clamp((db.pendingQuests or 0) - 1, 0, 10)
-		NS:RefreshUI()
-	end)
-
-	local questVal = MakeText(questRow, "GameFontNormalSmall", "CENTER")
-	questVal:SetPoint("LEFT", qMinus, "RIGHT", 2, 0)
-	questVal:SetWidth(18)
-	questVal:SetText("0")
-
-	local qPlus = MakeFlatButton(questRow, 18, 18, "+", theme)
-	qPlus:SetPoint("LEFT", questVal, "RIGHT", 2, 0)
+	local qPlus = MakeFlatButton(questRow, 20, 18, "+", theme)
+	qPlus:SetPoint("RIGHT", questSub, "LEFT", -3, 0)
 	qPlus:SetScript("OnClick", function()
 		db.autoQuests = false
 		db.pendingQuests = NS.Clamp((db.pendingQuests or 0) + 1, 0, 10)
 		NS:RefreshUI()
 	end)
 
-	local questSub = MakeText(questRow, "GameFontHighlightSmall", "RIGHT")
-	questSub:SetPoint("RIGHT", 0, 0)
-	questSub:SetPoint("LEFT", qPlus, "RIGHT", 2, 0)
-	questSub:SetText("(-0)")
-	questSub:SetTextColor(0.45, 0.90, 0.55)
+	local questVal = MakeText(questRow, "GameFontNormalSmall", "CENTER")
+	questVal:SetPoint("RIGHT", qPlus, "LEFT", -2, 0)
+	questVal:SetWidth(22)
+	questVal:SetText("0")
 
-	local stepWR = MakeStepperRow(panel, -40, L.WINRATE .. " (%):", theme, function(delta)
-		db.useRealStats = false
-		db.manualWinrate = NS.Clamp((db.manualWinrate or 50) + delta * 5, 0, 100)
+	local qMinus = MakeFlatButton(questRow, 20, 18, "-", theme)
+	qMinus:SetPoint("RIGHT", questVal, "LEFT", -2, 0)
+	qMinus:SetScript("OnClick", function()
+		db.autoQuests = false
+		db.pendingQuests = NS.Clamp((db.pendingQuests or 0) - 1, 0, 10)
 		NS:RefreshUI()
 	end)
-	local stepQueue = MakeStepperRow(panel, -68, L.QUEUE .. " (min):", theme, function(delta)
-		db.useRealStats = false
-		db.manualQueueMin = NS.Clamp((db.manualQueueMin or 9) + delta, 0, 60)
+
+	local qAutoBtn = MakeFlatButton(questRow, 38, 18, L.QUESTS_AUTO, theme)
+	qAutoBtn:SetPoint("RIGHT", qMinus, "LEFT", -4, 0)
+	qAutoBtn:SetScript("OnClick", function()
+		db.autoQuests = not db.autoQuests
+		if db.autoQuests and NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
 		NS:RefreshUI()
 	end)
-	local stepMatch = MakeStepperRow(panel, -96, L.MATCH .. " (min):", theme, function(delta)
-		db.useRealStats = false
-		db.manualMatchMin = NS.Clamp((db.manualMatchMin or 14) + delta, 1, 60)
+
+	local questLbl = MakeText(questRow, "GameFontHighlightSmall", "LEFT")
+	questLbl:SetPoint("LEFT", 2, 0)
+	questLbl:SetPoint("RIGHT", qAutoBtn, "LEFT", -4, 0)
+	questLbl:SetText(L.QUESTS_LABEL)
+	questLbl:SetTextColor(0.92, 0.85, 0.70)
+
+	questRow:SetScript("OnMouseWheel", function(_, delta)
+		db.autoQuests = false
+		db.pendingQuests = NS.Clamp((db.pendingQuests or 0) + (delta > 0 and 1 or -1), 0, 10)
 		NS:RefreshUI()
 	end)
-	local stepHours = MakeStepperRow(panel, -124, L.HOURS_DAY .. ":", theme, function(delta)
-		db.autoHours = false
-		db.hoursPerDay = NS.Clamp((db.hoursPerDay or 8) + delta, 1, 24)
-		NS:RefreshUI()
-	end)
+	wireSimpleTooltip(questRow, function(Lc) return Lc.WEEKLY_TT_TITLE end, function(Lc) return Lc.TT_SET_QUESTS_DESC end)
+	for _, qsub in ipairs({ qAutoBtn, qMinus, qPlus }) do
+		if qsub.HookScript then
+			qsub:HookScript("OnEnter", function()
+				if not GameTooltip then return end
+				GameTooltip:SetOwner(questRow, "ANCHOR_RIGHT")
+				GameTooltip:ClearLines()
+				GameTooltip:AddLine(NS.L.WEEKLY_TT_TITLE, theme.glow[1], theme.glow[2], theme.glow[3])
+				GameTooltip:AddLine(NS.L.TT_SET_QUESTS_DESC, 0.85, 0.88, 0.94, true)
+				GameTooltip:Show()
+			end)
+			qsub:HookScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+		end
+	end
+
+	local stepWR = MakeStepperRow(panel, -33, L.WINRATE .. " (%):", theme,
+		function(delta, isShift)
+			if db.autoWR ~= false then
+				local stCur = NS:ComputeStats()
+				if stCur.hasRealWR then db.manualWinrate = math.floor(stCur.wrPct + 0.5) end
+			end
+			db.autoWR = false
+			if NS.SyncRealStatsFlag then NS:SyncRealStatsFlag() end
+			db.manualWinrate = NS.Clamp((tonumber(db.manualWinrate) or 50) + delta * (isShift and 10 or 5), 0, 100)
+			NS:RefreshUI()
+		end,
+		function()
+			local wantManual = (db.autoWR ~= false)
+			if wantManual then
+				local stCur = NS:ComputeStats()
+				if stCur.hasRealWR then db.manualWinrate = math.floor(stCur.wrPct + 0.5) end
+				db.autoWR = false
+			else
+				db.autoWR = true
+			end
+			if NS.SyncRealStatsFlag then NS:SyncRealStatsFlag() end
+			NS:RefreshUI()
+		end,
+		function(r) ShowSettingStepperTooltip(r, "wr") end)
+
+	local stepQueue = MakeStepperRow(panel, -57, L.QUEUE .. " (min):", theme,
+		function(delta, isShift)
+			if db.autoQueue ~= false then
+				local stCur = NS:ComputeStats()
+				if stCur.hasRealQueue then db.manualQueueMin = math.floor(stCur.queueMin * 2 + 0.5) / 2 end
+			end
+			db.autoQueue = false
+			if NS.SyncRealStatsFlag then NS:SyncRealStatsFlag() end
+			local nextVal = (tonumber(db.manualQueueMin) or 9) + delta * (isShift and 2 or 0.5)
+			db.manualQueueMin = NS.Clamp(math.floor(nextVal * 2 + 0.5) / 2, 0, 60)
+			NS:RefreshUI()
+		end,
+		function()
+			local wantManual = (db.autoQueue ~= false)
+			if wantManual then
+				local stCur = NS:ComputeStats()
+				if stCur.hasRealQueue then db.manualQueueMin = math.floor(stCur.queueMin * 2 + 0.5) / 2 end
+				db.autoQueue = false
+			else
+				db.autoQueue = true
+			end
+			if NS.SyncRealStatsFlag then NS:SyncRealStatsFlag() end
+			NS:RefreshUI()
+		end,
+		function(r) ShowSettingStepperTooltip(r, "queue") end)
+
+	local stepMatch = MakeStepperRow(panel, -81, L.MATCH .. " (min):", theme,
+		function(delta, isShift)
+			if db.autoMatch ~= false then
+				local stCur = NS:ComputeStats()
+				if stCur.hasRealMatch then db.manualMatchMin = math.floor(stCur.matchMin + 0.5) end
+			end
+			db.autoMatch = false
+			if NS.SyncRealStatsFlag then NS:SyncRealStatsFlag() end
+			db.manualMatchMin = NS.Clamp((tonumber(db.manualMatchMin) or 14) + delta * (isShift and 5 or 1), 1, 60)
+			NS:RefreshUI()
+		end,
+		function()
+			local wantManual = (db.autoMatch ~= false)
+			if wantManual then
+				local stCur = NS:ComputeStats()
+				if stCur.hasRealMatch then db.manualMatchMin = math.floor(stCur.matchMin + 0.5) end
+				db.autoMatch = false
+			else
+				db.autoMatch = true
+			end
+			if NS.SyncRealStatsFlag then NS:SyncRealStatsFlag() end
+			NS:RefreshUI()
+		end,
+		function(r) ShowSettingStepperTooltip(r, "match") end)
+
+	local stepHours = MakeStepperRow(panel, -105, L.HOURS_DAY .. ":", theme,
+		function(delta, isShift)
+			if db.autoHours ~= false then
+				local stCur = NS:ComputeStats()
+				if stCur.usingAutoHours then db.hoursPerDay = math.floor(stCur.hoursPerDay * 2 + 0.5) / 2 end
+			end
+			db.autoHours = false
+			local nextVal = (tonumber(db.hoursPerDay) or 8) + delta * (isShift and 2 or 0.5)
+			db.hoursPerDay = NS.Clamp(math.floor(nextVal * 2 + 0.5) / 2, 0.5, 24)
+			NS:RefreshUI()
+		end,
+		function()
+			local wantManual = (db.autoHours ~= false)
+			if wantManual then
+				local stCur = NS:ComputeStats()
+				if stCur.usingAutoHours then db.hoursPerDay = math.floor(stCur.hoursPerDay * 2 + 0.5) / 2 end
+				db.autoHours = false
+			else
+				db.autoHours = true
+			end
+			NS:RefreshUI()
+		end,
+		function(r) ShowSettingStepperTooltip(r, "hours") end)
+
+	-- Vista previa en vivo del impacto de los ajustes en tiempo y puntos/h
+	local simBox = CreateFrame("Frame", nil, panel)
+	simBox:SetPoint("TOPLEFT", 10, -132)
+	simBox:SetPoint("TOPRIGHT", -10, -132)
+	simBox:SetHeight(54)
+	ApplyCardBackdrop(simBox, { 0.055, 0.060, 0.095, 0.96 }, { 0.030, 0.032, 0.052, 0.98 }, bd, 0.72)
+
+	local simStripe = simBox:CreateTexture(nil, "ARTWORK", nil, 2)
+	simStripe:SetPoint("TOPLEFT", 1, -1)
+	simStripe:SetPoint("BOTTOMLEFT", 1, 1)
+	simStripe:SetWidth(3)
+	ApplyGradient(simStripe, "VERTICAL", ac[1], ac[2], ac[3], 0.95, gl[1], gl[2], gl[3], 0.95)
+
+	local simRate = MakeText(simBox, "GameFontHighlightSmall", "LEFT")
+	simRate:SetPoint("TOPLEFT", 9, -5)
+	simRate:SetPoint("TOPRIGHT", -7, -5)
+	simRate:SetTextColor(gl[1], gl[2], gl[3])
+
+	local simCapRow = MakeEstimateRow(simBox, -21, L.EST_CAP)
+	local simR14Row = MakeEstimateRow(simBox, -36, L.EST_R14)
 
 	local restoreAutoBtn = MakeFlatButton(panel, 332, 22, L.RESTORE_AUTO, theme, true)
-	restoreAutoBtn:SetPoint("TOP", panel, "TOP", 0, -158)
+	restoreAutoBtn:SetPoint("TOP", panel, "TOP", 0, -193)
 	restoreAutoBtn.text:SetTextColor(0.42, 0.94, 0.58)
 	restoreAutoBtn:SetScript("OnClick", function()
 		NS:RestoreAutoMode()
 		NS.Print(NS.L.AUTO_OK)
 	end)
+	wireSimpleTooltip(restoreAutoBtn, function(Lc) return Lc.RESTORE_AUTO end, function(Lc) return Lc.TT_SET_RESTORE_DESC end)
 
 	local creditsText = MakeText(parent, "GameFontHighlightSmall", "CENTER")
-	creditsText:SetPoint("TOPLEFT", 12, -288)
-	creditsText:SetPoint("TOPRIGHT", -12, -288)
+	creditsText:SetPoint("TOPLEFT", 12, -303)
+	creditsText:SetPoint("TOPRIGHT", -12, -303)
 	creditsText:SetTextColor(0.58, 0.62, 0.70)
 	creditsText:SetText(string.format(L.CREDITS_LINE or "By %s · Character: %s", NS.BATTLETAG, NS.CHARACTER_CREDIT))
 
@@ -1618,6 +1838,11 @@ local function BuildSettingsTab(parent, theme, db)
 	ui.stepQueue = stepQueue
 	ui.stepMatch = stepMatch
 	ui.stepHours = stepHours
+	ui.simRate = simRate
+	ui.simCapLbl = simCapRow.label
+	ui.simCapVal = simCapRow.value
+	ui.simR14Lbl = simR14Row.label
+	ui.simR14Val = simR14Row.value
 	ui.restoreAutoBtn = restoreAutoBtn
 	ui.creditsText = creditsText
 end
@@ -1754,6 +1979,8 @@ function NS:ApplyLocalizedLabels()
 	if ui.stepQueue     then ui.stepQueue.label:SetText(L.QUEUE .. " (min):") end
 	if ui.stepMatch     then ui.stepMatch.label:SetText(L.MATCH .. " (min):") end
 	if ui.stepHours     then ui.stepHours.label:SetText(L.HOURS_DAY .. ":") end
+	if ui.simCapLbl     then ui.simCapLbl:SetText(L.EST_CAP) end
+	if ui.simR14Lbl     then ui.simR14Lbl:SetText(L.EST_R14) end
 	if ui.restoreAutoBtn then ui.restoreAutoBtn.text:SetText(L.RESTORE_AUTO) end
 	if ui.creditsText    then ui.creditsText:SetText(string.format(L.CREDITS_LINE or "By %s · Character: %s", NS.BATTLETAG, NS.CHARACTER_CREDIT)) end
 
@@ -1829,7 +2056,7 @@ function NS:RefreshUI()
 		if not ui.crestTex:GetTexture() then ui.crestTex:SetTexture(theme.crestFallback) end
 	end
 
-	local isFullyAuto = db.useRealStats and db.autoMode and db.autoQuests and db.autoHours
+	local isFullyAuto = st.isAllRealAuto and db.autoMode and db.autoQuests and (db.autoHours ~= false)
 	if not isFullyAuto then
 		ui.autoBadge:SetText("|cff55b5ff" .. L.BADGE_MAN .. "|r")
 	elseif st.totalPts == 0 and st.rankCur == 0 and (db.lastScanAt or 0) == 0 then
@@ -1951,11 +2178,11 @@ function NS:RefreshUI()
 
 	-- Grid KPI 2x2, Tira HK Totales y Proyeccion
 	ui.kpiWR.value:SetText(st.hasRealWR and string.format("%.0f%% (%d %s)", st.wrPct, st.totalMatches, L.BG_SHORT) or string.format("%.0f%% (%s)", st.wrPct, L.EST_TAG))
-	ui.kpiTime.value:SetText(string.format("%s / %s",
-		st.hasRealQueue and string.format("%.1fm", st.queueMin) or string.format("%.0fm*", st.queueMin),
-		st.hasRealMatch and string.format("%.1fm", st.matchMin) or string.format("%.0fm*", st.matchMin)))
+	ui.kpiTime.value:SetText(string.format("%s%s / %s%s",
+		NS.FormatMin(st.queueMin), st.hasRealQueue and "" or "*",
+		NS.FormatMin(st.matchMin), st.hasRealMatch and "" or "*"))
 	ui.kpiRate.value:SetText(string.format("%.0f/%s · %.0f/h", st.avgPts, L.BG_SHORT, st.ptsPerHour))
-	ui.kpiMode.value:SetText(string.format("%s · %.1fh/d", db.bonusMode and L.MODE_BONUS_SHORT or L.MODE_NORMAL_SHORT, st.hoursPerDay))
+	ui.kpiMode.value:SetText(string.format("%s · %.1fh/%s", db.bonusMode and L.MODE_BONUS_SHORT or L.MODE_NORMAL_SHORT, st.hoursPerDay, L.DAY_SHORT or "d"))
 
 	if ui.hkStripLeft then
 		ui.hkStripLeft:SetText(string.format("%s: |cffffcc33%s|r · %s %s · %s %s · %s %s",
@@ -1993,8 +2220,16 @@ function NS:RefreshUI()
 	ui.modeBtn.text:SetText((db.bonusMode and L.MODE_BONUS or L.MODE_NORMAL) .. (db.autoMode and " [A]" or ""))
 	ui.modeBtn.text:SetTextColor(db.bonusMode and 1.0 or 0.92, db.bonusMode and 0.82 or 0.92, db.bonusMode and 0.25 or 0.94)
 
-	ui.sourceBtn.text:SetText(db.useRealStats and L.STATS_REAL or L.STATS_MANUAL)
-	ui.sourceBtn.text:SetTextColor(db.useRealStats and 0.35 or 0.45, db.useRealStats and 0.88 or 0.82, db.useRealStats and 0.55 or 1.0)
+	if st.isAllRealAuto then
+		ui.sourceBtn.text:SetText(L.STATS_REAL)
+		ui.sourceBtn.text:SetTextColor(0.35, 0.88, 0.55)
+	elseif st.isAnyRealAuto then
+		ui.sourceBtn.text:SetText(L.STATS_MIXED or L.STATS_MANUAL)
+		ui.sourceBtn.text:SetTextColor(1.0, 0.82, 0.28)
+	else
+		ui.sourceBtn.text:SetText(L.STATS_MANUAL)
+		ui.sourceBtn.text:SetTextColor(0.45, 0.82, 1.0)
+	end
 
 	local embOn = (db.embedPvP ~= false)
 	ui.embedBtn.text:SetText(L.EMBED_LABEL .. ": " .. (embOn and "|cff44ee66ON|r" or "|cffff6655OFF|r"))
@@ -2012,10 +2247,37 @@ function NS:RefreshUI()
 	ui.questVal:SetText(tostring(st.effectiveQuests))
 	ui.questSub:SetText(string.format("(-%d)", st.questBonus))
 
-	ui.stepWR.value:SetText(st.hasRealWR and string.format("%.0f%% [R]", st.wrPct) or string.format("%d%%", db.manualWinrate or 50))
-	ui.stepQueue.value:SetText(st.hasRealQueue and string.format("%.1fm [R]", st.queueMin) or string.format("%.0fm", db.manualQueueMin or 9))
-	ui.stepMatch.value:SetText(st.hasRealMatch and string.format("%.1fm [R]", st.matchMin) or string.format("%.0fm", db.manualMatchMin or 14))
-	ui.stepHours.value:SetText(st.usingAutoHours and string.format("%.1fh [A]", st.hoursPerDay) or string.format("%.0fh", db.hoursPerDay or 8))
+	local function styleAutoPill(btn, isAuto, hasReal)
+		if not btn or not btn.text then return end
+		if not isAuto then
+			btn.text:SetText(L.QUESTS_MAN)
+			btn.text:SetTextColor(0.45, 0.82, 1.0)
+		elseif hasReal then
+			btn.text:SetText(L.QUESTS_AUTO)
+			btn.text:SetTextColor(0.35, 0.92, 0.55)
+		else
+			btn.text:SetText(L.QUESTS_AUTO)
+			btn.text:SetTextColor(1.0, 0.82, 0.30)
+		end
+	end
+
+	ui.stepWR.value:SetText(string.format("%.0f%%", st.wrPct))
+	styleAutoPill(ui.stepWR.autoBtn, st.autoWR, st.hasRealWR)
+
+	ui.stepQueue.value:SetText(NS.FormatMin(st.queueMin))
+	styleAutoPill(ui.stepQueue.autoBtn, st.autoQueue, st.hasRealQueue)
+
+	ui.stepMatch.value:SetText(NS.FormatMin(st.matchMin))
+	styleAutoPill(ui.stepMatch.autoBtn, st.autoMatch, st.hasRealMatch)
+
+	ui.stepHours.value:SetText(string.format("%.1fh", st.hoursPerDay))
+	styleAutoPill(ui.stepHours.autoBtn, (db.autoHours ~= false), st.usingAutoHours)
+
+	if ui.simRate then
+		ui.simRate:SetText(string.format(L.SIM_RATE_FMT, st.cycleMin, st.avgPts, L.BG_SHORT, st.ptsPerHour))
+		ui.simCapVal:SetText(FormatGoalEstimate(st.cap, true, L.CAPPED_LABEL or L.DONE))
+		ui.simR14Val:SetText(FormatGoalEstimate(st.r14, true, L.DONE))
+	end
 
 	EnsurePvPToggleButton(theme)
 	UpdatePvPToggleLabel()
@@ -2044,7 +2306,7 @@ local function ShowTooltip(selfFrame)
 	end
 	GameTooltip:AddDoubleLine(L.HK_LIFETIME, string.format("%s (%s %s · %s %s)", NS.FormatNumber(st.hkLifetime), L.TODAY_SHORT, NS.FormatNumber(st.hkToday), L.WEEK_SHORT, NS.FormatNumber(st.hkWeek)), 0.8, 0.8, 0.8, 0.95, 0.85, 0.5)
 	GameTooltip:AddDoubleLine(L.QUESTS_LABEL, string.format("%d/%d (-%d %s)", w.completed, w.target, st.questBonus, L.PTS_UNIT or "pts"), 0.8, 0.8, 0.8, 1, 0.85, 0.3)
-	GameTooltip:AddDoubleLine(L.KPI_PACE .. ":", string.format("%.1fh/d (%s) · %d", st.hoursPerDay, st.usingAutoHours and L.MEASURED_TAG or L.BASE_TAG, st.queueSamples or 0), 0.8, 0.8, 0.8, 0.4, 0.85, 1)
+	GameTooltip:AddDoubleLine(L.KPI_PACE .. ":", string.format("%.1fh/%s (%s) · %d", st.hoursPerDay, L.DAY_SHORT or "d", st.usingAutoHours and L.MEASURED_TAG or L.BASE_TAG, st.queueSamples or 0), 0.8, 0.8, 0.8, 0.4, 0.85, 1)
 
 	if st.avIgnored > 0 then
 		GameTooltip:AddLine(string.format(L.AV_IGNORED_FMT, tostring(st.avIgnored)), 0.65, 0.65, 0.68)

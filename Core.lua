@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "4.5.0"
+NS.VERSION = "4.6.0"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -104,6 +104,10 @@ local DEFAULTS = {
 	autoMode = true,
 	bonusMode = false,
 	useRealStats = true,
+	autoWR = true,
+	autoQueue = true,
+	autoMatch = true,
+	settingsSchemaVer = 0,
 	autoQuests = true,
 	expectedWeeklies = 1,
 	detectedQuests = 0,
@@ -209,15 +213,31 @@ end
 
 function NS.FormatHours(h)
 	h = math.max(0, tonumber(h) or 0)
-	if h < 1 and h > 0 then
-		return string.format("%.0fm", h * 60)
+	if h <= 0 then
+		return "0m"
+	elseif h < 1 then
+		return string.format("%.0fm", math.max(1, math.floor(h * 60 + 0.5)))
+	elseif h >= 100 then
+		return string.format("%.0fh", h)
 	end
 	return string.format("%.1fh", h)
 end
 
 function NS.FormatDays(d)
 	d = math.max(0, tonumber(d) or 0)
-	return string.format("%.1fd", d)
+	local dUnit = (NS.L and NS.L.DAY_SHORT) or "d"
+	if d >= 100 then
+		return string.format("%.0f%s", d, dUnit)
+	end
+	return string.format("%.1f%s", d, dUnit)
+end
+
+function NS.FormatMin(m)
+	m = math.max(0, tonumber(m) or 0)
+	if math.abs(m - math.floor(m + 0.5)) < 0.05 then
+		return string.format("%.0fm", m)
+	end
+	return string.format("%.1fm", m)
 end
 
 function NS.FormatResetCountdown(sec)
@@ -663,8 +683,27 @@ function NS:EnsureDB()
 		end
 		self.db.queueSamples = cleanSamples
 	end
+	if (self.db.settingsSchemaVer or 0) < 1 then
+		self.db.settingsSchemaVer = 1
+		if self.db.useRealStats == false then
+			self.db.autoWR = false
+			self.db.autoQueue = false
+			self.db.autoMatch = false
+		else
+			self.db.autoWR = (self.db.autoWR ~= false)
+			self.db.autoQueue = (self.db.autoQueue ~= false)
+			self.db.autoMatch = (self.db.autoMatch ~= false)
+		end
+	end
+	self.db.useRealStats = (self.db.autoWR ~= false) and (self.db.autoQueue ~= false) and (self.db.autoMatch ~= false)
 	dbInitialized = true
 	return self.db
+end
+
+function NS:SyncRealStatsFlag()
+	local db = self:EnsureDB()
+	db.useRealStats = (db.autoWR ~= false) and (db.autoQueue ~= false) and (db.autoMatch ~= false)
+	return db.useRealStats
 end
 
 local function IsAVName(mapName)
@@ -1293,6 +1332,9 @@ end
 function NS:RestoreAutoMode()
 	local db = self:EnsureDB()
 	db.useRealStats = true
+	db.autoWR = true
+	db.autoQueue = true
+	db.autoMatch = true
 	db.autoMode = true
 	db.autoQuests = true
 	db.autoHours = true
@@ -1356,26 +1398,35 @@ function NS:ComputeStats()
 	local realMatchMin = (mCount > 0) and ((mSum / mCount) / 60) or nil
 
 	local totalPlaySec, activeDays = 0, 0
+	local meaningfulSec, meaningfulDays = 0, 0
 	for _, sec in pairs(db.dailyPlaySec or {}) do
 		if type(sec) == "number" and sec > 0 then
 			totalPlaySec = totalPlaySec + sec
 			activeDays = activeDays + 1
+			if sec >= 900 then
+				meaningfulSec = meaningfulSec + sec
+				meaningfulDays = meaningfulDays + 1
+			end
 		end
 	end
-	local realHoursPerDay = (activeDays > 0) and self.Clamp((totalPlaySec / activeDays) / 3600, 0.5, 18) or nil
-	local usingAutoHours = (db.autoHours and totalPlaySec >= 1800 and realHoursPerDay ~= nil)
-	local hoursPerDay = usingAutoHours and realHoursPerDay or math.max(0.5, tonumber(db.hoursPerDay) or 8)
+	local paceSec = (meaningfulDays > 0) and meaningfulSec or totalPlaySec
+	local paceDays = (meaningfulDays > 0) and meaningfulDays or activeDays
+	local realHoursPerDay = (paceDays > 0 and paceSec >= 1800) and self.Clamp((paceSec / paceDays) / 3600, 0.5, 24) or nil
+	local usingAutoHours = (db.autoHours ~= false and realHoursPerDay ~= nil)
+	local hoursPerDay = usingAutoHours and realHoursPerDay or self.Clamp(tonumber(db.hoursPerDay) or 8, 0.5, 24)
 
-	local wrFrac = self.Clamp((db.manualWinrate or 50) / 100, 0, 1)
-	local queueMin = math.max(0, tonumber(db.manualQueueMin) or 9)
-	local matchMin = math.max(0.5, tonumber(db.manualMatchMin) or 14)
+	local autoWR = (db.autoWR ~= false)
+	local autoQueue = (db.autoQueue ~= false)
+	local autoMatch = (db.autoMatch ~= false)
+
+	local wrFrac = self.Clamp((tonumber(db.manualWinrate) or 50) / 100, 0, 1)
+	local queueMin = self.Clamp(tonumber(db.manualQueueMin) or 9, 0, 60)
+	local matchMin = self.Clamp(tonumber(db.manualMatchMin) or 14, 1, 60)
 
 	local hasRealWR, hasRealQueue, hasRealMatch = false, false, false
-	if db.useRealStats then
-		if realWR ~= nil then wrFrac = realWR; hasRealWR = true end
-		if realQueueMin ~= nil then queueMin = realQueueMin; hasRealQueue = true end
-		if realMatchMin ~= nil then matchMin = realMatchMin; hasRealMatch = true end
-	end
+	if autoWR and realWR ~= nil then wrFrac = realWR; hasRealWR = true end
+	if autoQueue and realQueueMin ~= nil then queueMin = realQueueMin; hasRealQueue = true end
+	if autoMatch and realMatchMin ~= nil then matchMin = realMatchMin; hasRealMatch = true end
 
 	local ptsWin = db.bonusMode and self.PTS_BONUS_WIN or self.PTS_NORMAL_WIN
 	local ptsLoss = db.bonusMode and self.PTS_BONUS_LOSS or self.PTS_NORMAL_LOSS
@@ -1435,7 +1486,12 @@ function NS:ComputeStats()
 		wins = wins, losses = losses, totalMatches = totalMatches, queueSamples = qsCount,
 		byMap = byMap, realWR = realWR, realQueueMin = realQueueMin, realMatchMin = realMatchMin,
 		hasRealWR = hasRealWR, hasRealQueue = hasRealQueue, hasRealMatch = hasRealMatch,
-		usingAutoHours = usingAutoHours, totalPlaySec = totalPlaySec, activeDays = activeDays,
+		autoWR = autoWR, autoQueue = autoQueue, autoMatch = autoMatch,
+		isAllRealAuto = (autoWR and autoQueue and autoMatch),
+		isAnyRealAuto = (autoWR or autoQueue or autoMatch),
+		usingAutoHours = usingAutoHours, realHoursPerDay = realHoursPerDay,
+		totalPlaySec = totalPlaySec, activeDays = activeDays,
+		meaningfulDays = meaningfulDays, paceDays = paceDays,
 		dataQuality = dataQuality, weekly = weekly,
 		wrPct = wrFrac * 100, queueMin = queueMin, matchMin = matchMin, cycleMin = cycleMin,
 		ptsWin = ptsWin, ptsLoss = ptsLoss, avgPts = avgPts, ptsPerHour = ptsPerHour,
@@ -1652,6 +1708,6 @@ loader:SetScript("OnEvent", function(_, event, arg1)
 		if NS.InitScanner then NS:InitScanner() end
 		if NS.InitTracker then NS:InitTracker() end
 		if NS.InitUI then NS:InitUI() end
-		NS.Print(NS.L.LOADED)
+		NS.Print(string.format(NS.L.LOADED, NS.VERSION))
 	end
 end)

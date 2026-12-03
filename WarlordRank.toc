@@ -9,7 +9,7 @@
 ## Notes-ruRU: Трекер PvP 14 ранга для WoW Forever: 3 вкладки, интеграция в PvP, общие ПП и мультиязычность.
 ## Notes-zhCN: WoW Forever R14 军阶追踪器：3标签面板、嵌入PvP界面、生涯击杀统计与多语言支持。
 ## Author: Deathztalker (John Matias Ortiz Peñailillo)
-## Version: 4.5.0
+## Version: 4.6.0
 ## IconTexture: Interface\AddOns\WarlordRank\Media\Icon
 ## Category-enUS: PvP
 ## Category-esES: JcJ

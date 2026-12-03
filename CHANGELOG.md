@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.6.0
+- **Settings & Time-Calculation Engine Overhaul (`Core.lua`, `UI.lua`, `EmbedPvP.lua`, `Locale.lua`):**
+  - Added independent per-metric `Auto` / `Man` toggles (`autoWR`, `autoQueue`, `autoMatch`, `autoHours`) with backward-compatible `settingsSchemaVer = 1` migration: adjusting a single metric (such as **Winrate**) no longer discards real measured **Queue** or **Match** averages, and seeds the manual override from your current real average instead of jumping to stale defaults.
+  - Added mouse-wheel scrolling and `Shift+Click` / `Shift+Scroll` fast stepping on all Settings steppers, plus `0.5m` precision on Queue time (`0`–`60m`) and `0.5h` precision on Hours/day (`0.5`–`24.0h`) with smart fractional minute formatting (`NS.FormatMin`).
+  - Improved `realHoursPerDay` calculation to exclude short `< 15m` (`900s`) login/queue days when meaningful PvP sessions exist so brief logins no longer inflate multi-day ETA projections.
+  - Added a live **Simulation Preview** card (`simBox`) inside the Settings panel displaying cycle time, points/BG, points/hour (`SIM_RATE_FMT`), Weekly Cap ETA, and Rank 14 Goal ETA updating instantaneously on every adjustment, plus full localized tooltips across all Settings buttons and steppers.
+  - Localized `NS.FormatDays` (`DAY_SHORT`), localized day units in KPI / tooltip pace displays, made chat `LOADED` banner version dynamic (`v%s`), and updated `Locale.lua` across all 7 languages (`100%` key and format-specifier parity).
+
 ## v4.5.0
 - **Living UX/UI Visual Polish Overhaul (`UI.lua`, `EmbedPvP.lua`):**
   - Added RPG gold corner bracket trims (`AddCornerAccents`) to the main dashboard, rank crest frame, projection card, Career HK summary card, and both embedded PvP cards, plus top class-to-gold trim gradients on the embedded cards.
