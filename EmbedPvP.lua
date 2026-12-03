@@ -11,7 +11,11 @@ local wasEmbedShown = false
 local lastEmbedState = nil
 local lastEmbedLocale = nil
 local lastEmbedRefW = nil
+local lastEmbedWide = nil
+local rightPositioned = false
 local lastEmbedBaseLvl = nil
+local hookedSizeFrames = {}
+local pendingEmbedLayoutCheck = false
 local emb = {}
 
 local GOLD_BD = { 0.68, 0.54, 0.24 }
@@ -44,14 +48,49 @@ local function ResolveEmbedFrames()
 	if not host then return nil, nil end
 
 	local ref = host
+	local hW = SafeWidth(host) or 0
 	if _G.CharacterFrame and SafeShown(_G.CharacterFrame) and host ~= _G.CharacterFrame then
-		local hW = SafeWidth(host) or 0
 		local cW = SafeWidth(_G.CharacterFrame) or 0
 		if hW > 0 and hW < 440 and cW >= 480 then
 			ref = _G.CharacterFrame
 		end
 	end
+	if ref == host and host.GetParent then
+		local p = host:GetParent()
+		if p and p ~= _G.UIParent and SafeShown(p) then
+			local pW = SafeWidth(p) or 0
+			if hW > 0 and hW < 440 and pW >= 480 and pW <= 900 then
+				ref = p
+			end
+		end
+	end
 	return host, ref
+end
+
+local function HookEmbedSize(f)
+	if not f or hookedSizeFrames[f] or (f.IsForbidden and f:IsForbidden()) or not f.HookScript then
+		return
+	end
+	hookedSizeFrames[f] = true
+	f:HookScript("OnSizeChanged", function()
+		if NS.CheckEmbedLayout then NS:CheckEmbedLayout() end
+	end)
+end
+
+local function ScheduleDeferredEmbedCheck()
+	if pendingEmbedLayoutCheck or not (_G.C_Timer and type(_G.C_Timer.After) == "function") then
+		return
+	end
+	pendingEmbedLayoutCheck = true
+	_G.C_Timer.After(0, function()
+		pendingEmbedLayoutCheck = false
+		if NS.CheckEmbedLayout then NS:CheckEmbedLayout() end
+		if not lastEmbedWide and _G.C_Timer and type(_G.C_Timer.After) == "function" then
+			_G.C_Timer.After(0.12, function()
+				if NS.CheckEmbedLayout then NS:CheckEmbedLayout() end
+			end)
+		end
+	end)
 end
 
 local function RaiseEmbedLevels(host, ref)
@@ -443,7 +482,17 @@ local function EnsureEmbedWidgets(host, ref)
 
 	if embedHost ~= host and not (_G.InCombatLockdown and _G.InCombatLockdown()) then
 		embedHost = host
+		lastEmbedBaseLvl = nil
 		embedRoot:SetParent(host)
+	end
+	HookEmbedSize(host)
+	HookEmbedSize(ref)
+	HookEmbedSize(_G.CharacterFrame)
+	if host and host.GetParent then
+		local p = host:GetParent()
+		if p and p ~= _G.UIParent then
+			HookEmbedSize(p)
+		end
 	end
 	RaiseEmbedLevels(host, ref)
 end
@@ -460,6 +509,23 @@ end
 
 function NS:IsEmbedShown()
 	return embedRoot ~= nil and embedRoot:IsShown() == true
+end
+
+function NS:CheckEmbedLayout()
+	local db = self:EnsureDB()
+	if db.embedPvP == false then return end
+	local host, ref = ResolveEmbedFrames()
+	if not host then return end
+	local refW = SafeWidth(ref) or 590
+	local wideMode = (refW >= 510)
+	local rightShown = (emb.right and emb.right:IsShown()) and true or false
+	if (not embedRoot or not embedRoot:IsShown())
+		or embedRef ~= ref
+		or math.abs((lastEmbedRefW or 0) - refW) >= 2
+		or lastEmbedWide ~= wideMode
+		or (wideMode ~= rightShown) then
+		self:RefreshPvPEmbed()
+	end
 end
 
 -- Actualiza solo la linea de estado en vivo (cero asignaciones para el ticker de 1s)
@@ -540,6 +606,7 @@ function NS:RefreshPvPEmbed(precomputedStats)
 		end
 		if self.ResetAutoScanFlag then self:ResetAutoScanFlag() end
 		if self.ScheduleScan then self:ScheduleScan(0.15, true) end
+		ScheduleDeferredEmbedCheck()
 	end
 
 	EnsureEmbedWidgets(host, ref)
@@ -551,11 +618,13 @@ function NS:RefreshPvPEmbed(precomputedStats)
 	local refW = SafeWidth(ref) or 590
 	local wideMode = (refW >= 510)
 
-	local layoutDirty = (embedRef ~= ref or lastEmbedRefW ~= refW)
+	local layoutDirty = (embedRef ~= ref or lastEmbedRefW ~= refW or lastEmbedWide ~= wideMode or (wideMode and not rightPositioned))
 	if embedRef ~= ref then
 		embedRef = ref
+		lastEmbedBaseLvl = nil
 		embedRoot:ClearAllPoints()
 		embedRoot:SetAllPoints(ref)
+		RaiseEmbedLevels(host, ref)
 	end
 	embedRoot:Show()
 
@@ -655,6 +724,7 @@ function NS:RefreshPvPEmbed(precomputedStats)
 			emb.modeBtn:SetWidth(wMode)
 			emb.panelBtn:SetWidth(wPanel)
 			emb.syncBtn:SetWidth(wSync)
+			rightPositioned = true
 		end
 		emb.right:Show()
 
@@ -685,5 +755,6 @@ function NS:RefreshPvPEmbed(precomputedStats)
 	end
 	if layoutDirty then
 		lastEmbedRefW = refW
+		lastEmbedWide = wideMode
 	end
 end

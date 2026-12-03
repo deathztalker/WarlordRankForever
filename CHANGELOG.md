@@ -1,5 +1,10 @@
 # Changelog
 
+## v4.9.2
+- **Fixed PvP Embed Right Card Missing on First Open (`EmbedPvP.lua`, `UI.lua`):**
+  - Fixed a race condition where Blizzard's PvP frame (`PVPRankFrame` / `CharacterFrame`) could fire `OnShow` before finishing its width expansion (`~338px -> ~590px`), leaving the PvP embed locked in compact mode (right card hidden until closing and reopening the PvP window).
+  - Added `HookEmbedSize()` (`OnSizeChanged`), deferred next-frame layout checks (`ScheduleDeferredEmbedCheck()`), and lightweight `NS:CheckEmbedLayout()` synchronization inside `HookWatchTarget` and `dockMonitor` so the right PvP embed card automatically appears and adjusts as soon as the Blizzard drawer finishes expanding.
+
 ## v4.9.1
 - **Persistent Today & This Week BG Grind Summaries (`Core.lua`, `UI.lua`):**
   - `ComputeStats()` now aggregates **Today** (`todayWins`, `todayLosses`, `todayPts`, `todayPlaySec`) and **This Week** (`weekWins`, `weekLosses`, `weekPts`) BG performance + points from saved timestamps in `db.history` during its existing single loop (zero per-match `date()` allocations).

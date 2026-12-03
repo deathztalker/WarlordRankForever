@@ -762,7 +762,15 @@ local function HookWatchTarget(c)
 	hookedPvPFrames[c] = true
 	c:HookScript("OnShow", function()
 		NS:UpdateDockLayout()
+		if _G.C_Timer and type(_G.C_Timer.After) == "function" and NS.CheckEmbedLayout then
+			_G.C_Timer.After(0, function()
+				if NS.CheckEmbedLayout then NS:CheckEmbedLayout() end
+			end)
+		end
 		if NS.ScheduleScan then NS:ScheduleScan(0.15, true) end
+	end)
+	c:HookScript("OnSizeChanged", function()
+		if NS.CheckEmbedLayout then NS:CheckEmbedLayout() end
 	end)
 	c:HookScript("OnHide", function()
 		NS:UpdateDockLayout()
@@ -3577,6 +3585,9 @@ function NS:InitUI()
 			end
 		elseif hostShown ~= lastHostShown then
 			NS:UpdateDockLayout()
+		end
+		if (lastAnyPvPShown or hostShown) and NS.CheckEmbedLayout then
+			NS:CheckEmbedLayout()
 		end
 	end)
 end
