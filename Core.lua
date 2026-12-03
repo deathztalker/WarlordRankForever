@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "4.8.0"
+NS.VERSION = "4.8.1"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -76,6 +76,13 @@ NS.lastAutoMatchPts = 0
 NS.lastWeeklyTurnInAt = 0
 NS.lastWeeklyTurnInId = nil
 NS.lastTurnedInQuest = nil
+NS.lastConfirmedServerTotal = nil
+NS.lastServerPtsGain = 0
+NS.lastServerPtsGainAt = 0
+NS.lastServerPtsGainUsed = true
+NS.lastChatMatchPts = 0
+NS.lastChatMatchPtsAt = 0
+NS.lastChatMatchPtsUsed = true
 
 -- Defaults persistentes por personaje
 local DEFAULTS = {
@@ -145,6 +152,9 @@ local DEFAULTS = {
 	r14Target = 24750,
 	avIgnored = 0,
 	rankCurrencyID = nil,
+	observedMapBonus = {},
+	holidayBonusMap = nil,
+	holidayBonusAt = 0,
 	minimap = { hide = false, angle = 220 },
 	history = {},
 }
@@ -586,6 +596,9 @@ function NS:CheckWeeklyRollover()
 		db.weeklyChatCompleted = 0
 		db.weeklyChatCompletedPts = 0
 		db.activeWeeklyList = {}
+		db.observedMapBonus = {}
+		db.holidayBonusMap = nil
+		db.holidayBonusAt = 0
 		self:MarkWeeklyDirty()
 	else
 		db.weekKey = wk
@@ -754,6 +767,76 @@ function NS:AddActivePlayTime(sec)
 	end
 end
 
+local function IsBGRewardPts(pts)
+	return pts == NS.PTS_NORMAL_WIN or pts == NS.PTS_NORMAL_LOSS
+		or pts == NS.PTS_BONUS_WIN or pts == NS.PTS_BONUS_LOSS
+end
+
+local function MatchesOutcomePts(pts, isWin)
+	if isWin then
+		return pts == NS.PTS_BONUS_WIN or pts == NS.PTS_NORMAL_WIN
+	end
+	return pts == NS.PTS_BONUS_LOSS or pts == NS.PTS_NORMAL_LOSS
+end
+
+function NS.NormalizeMapKey(mapName)
+	if type(mapName) ~= "string" then return "" end
+	local s = NS.FoldLatin and NS.FoldLatin(mapName) or mapName
+	s = string.lower(s)
+	s = string.gsub(s, "^%s+", "")
+	s = string.gsub(s, "%s+$", "")
+	s = string.gsub(s, "%s+", " ")
+	return s
+end
+
+function NS:RecordObservedMapBonus(mapName, isBonus)
+	local key = NS.NormalizeMapKey(mapName)
+	if key == "" then return end
+	local db = self:EnsureDB()
+	db.observedMapBonus = db.observedMapBonus or {}
+	db.observedMapBonus[key] = {
+		bonus = isBonus and true or false,
+		at = (time and time()) or 0,
+		weekKey = db.weekKey or 0,
+		name = mapName,
+	}
+end
+
+function NS:IsMapBonusBG(mapName)
+	local key = NS.NormalizeMapKey(mapName)
+	if key == "" then return nil end
+	local db = self:EnsureDB()
+	local nowSec = (time and time()) or 0
+	if type(db.holidayBonusMap) == "string" and db.holidayBonusMap ~= "" and (nowSec - (db.holidayBonusAt or 0)) <= 86400 then
+		if NS.NormalizeMapKey(db.holidayBonusMap) == key then
+			return true
+		end
+	end
+	local rec = db.observedMapBonus and db.observedMapBonus[key]
+	if type(rec) == "table" and (rec.weekKey or 0) == (db.weekKey or 0) and (nowSec - (rec.at or 0)) <= 172800 then
+		return rec.bonus and true or false
+	end
+	return nil
+end
+
+function NS:GetActiveBonusBGName()
+	local db = self:EnsureDB()
+	local nowSec = (time and time()) or 0
+	if type(db.holidayBonusMap) == "string" and db.holidayBonusMap ~= "" and (nowSec - (db.holidayBonusAt or 0)) <= 86400 then
+		return db.holidayBonusMap
+	end
+	local bestName, bestAt = nil, 0
+	for _, rec in pairs(db.observedMapBonus or {}) do
+		if type(rec) == "table" and rec.bonus == true and (rec.weekKey or 0) == (db.weekKey or 0) and (nowSec - (rec.at or 0)) <= 172800 then
+			if (rec.at or 0) >= bestAt and type(rec.name) == "string" and rec.name ~= "" then
+				bestAt = rec.at or 0
+				bestName = rec.name
+			end
+		end
+	end
+	return bestName
+end
+
 function NS:AutoDetectBonusFromPoints(pts)
 	local db = self:EnsureDB()
 	if not db.autoMode then return end
@@ -768,6 +851,71 @@ function NS:AutoDetectBonusFromPoints(pts)
 			self:Debug("Modo Normal (100/25) detectado automáticamente: +" .. pts)
 		end
 	end
+end
+
+function NS:ReconcileRecentMatchPoints(pts, sourceTag)
+	if not IsBGRewardPts(pts) then return false, 0 end
+	local db = self:EnsureDB()
+	local hist = db.history
+	local lastEntry = hist and hist[#hist]
+	local nowSec = (time and time()) or 0
+	if type(lastEntry) == "table" and not lastEntry.verifiedPts
+		and math.abs(nowSec - (tonumber(lastEntry.time) or 0)) <= 25
+		and MatchesOutcomePts(pts, lastEntry.win) then
+		local oldPts = tonumber(lastEntry.pts) or 0
+		local isBonus = (pts == self.PTS_BONUS_WIN or pts == self.PTS_BONUS_LOSS)
+		lastEntry.pts = pts
+		lastEntry.bonus = isBonus
+		lastEntry.verifiedPts = true
+		self:RecordObservedMapBonus(lastEntry.map, isBonus)
+		if oldPts ~= pts and lastEntry.sessionCredited ~= false then
+			self.session.pts = math.max(0, (self.session.pts or 0) + (pts - oldPts))
+		end
+		self:Debug(string.format("Historial reconciliado (%s): %s +%d -> +%dp (%s)",
+			tostring(sourceTag or "?"), tostring(lastEntry.map or "?"), oldPts, pts, isBonus and "Bono" or "Norm"))
+		return true, oldPts
+	end
+	return false, 0
+end
+
+function NS:OnServerPointsGain(delta, sourceTag)
+	delta = tonumber(delta) or 0
+	if delta <= 0 then return false end
+	local now = (GetTime and GetTime()) or 0
+	if IsBGRewardPts(delta) then
+		self:AutoDetectBonusFromPoints(delta)
+		local reconciled = self:ReconcileRecentMatchPoints(delta, sourceTag)
+		if reconciled then
+			self.lastAutoMatchPtsAt = 0
+			self.lastAutoMatchPts = 0
+			self.lastServerPtsGain = delta
+			self.lastServerPtsGainAt = now
+			self.lastServerPtsGainUsed = true
+			return true
+		end
+		self.lastServerPtsGain = delta
+		self.lastServerPtsGainAt = now
+		self.lastServerPtsGainUsed = false
+		return false
+	end
+	return false
+end
+
+function NS:RecordConfirmedServerTotal(newTotal, sourceTag)
+	newTotal = tonumber(newTotal)
+	if not newTotal or newTotal <= 0 then return false end
+	if self.lastConfirmedServerTotal == nil then
+		self.lastConfirmedServerTotal = newTotal
+		return false
+	end
+	if newTotal > self.lastConfirmedServerTotal then
+		local delta = newTotal - self.lastConfirmedServerTotal
+		self.lastConfirmedServerTotal = newTotal
+		return self:OnServerPointsGain(delta, sourceTag)
+	elseif newTotal < self.lastConfirmedServerTotal then
+		self.lastConfirmedServerTotal = newTotal
+	end
+	return false
 end
 
 -- Metadatos de misiones semanales/PvP (retrocompatible, separando unicas vs repetibles)
@@ -1265,26 +1413,56 @@ function NS:AddChatPoints(pts)
 	self:AutoDetectBonusFromPoints(pts)
 	self:RecordWeeklyChatReward(pts)
 
-	local delta = pts
-	if (now - (self.lastAutoMatchPtsAt or 0)) <= 8 and (self.lastAutoMatchPts or 0) > 0 then
-		delta = pts - self.lastAutoMatchPts
-		self.lastAutoMatchPtsAt = 0
-		self.lastAutoMatchPts = 0
-		if pts == self.PTS_NORMAL_WIN or pts == self.PTS_NORMAL_LOSS
-			or pts == self.PTS_BONUS_WIN or pts == self.PTS_BONUS_LOSS then
-			local hist = db.history
-			local lastEntry = hist and hist[#hist]
-			if type(lastEntry) == "table" and math.abs(((time and time()) or 0) - (tonumber(lastEntry.time) or 0)) <= 15 then
-				lastEntry.pts = pts
-				lastEntry.bonus = (pts == self.PTS_BONUS_WIN or pts == self.PTS_BONUS_LOSS)
-			end
+	local isBG = IsBGRewardPts(pts)
+	local reconciled, oldPts = false, 0
+	if isBG then
+		reconciled, oldPts = self:ReconcileRecentMatchPoints(pts, "chat")
+	end
+
+	local delta, sessionDelta = pts, pts
+	if reconciled then
+		self.lastChatMatchPts = pts
+		self.lastChatMatchPtsAt = now
+		self.lastChatMatchPtsUsed = true
+		if (now - (self.lastAutoMatchPtsAt or 0)) <= 20 and (self.lastAutoMatchPts or 0) > 0 then
+			delta = pts - self.lastAutoMatchPts
+			self.lastAutoMatchPtsAt = 0
+			self.lastAutoMatchPts = 0
+		elseif (now - (self.lastServerPtsGainAt or 0)) <= 10 and self.lastServerPtsGain == pts then
+			delta = 0
+		else
+			delta = pts - oldPts
+		end
+		sessionDelta = 0
+	else
+		if isBG then
+			self.lastChatMatchPts = pts
+			self.lastChatMatchPtsAt = now
+			self.lastChatMatchPtsUsed = false
+		end
+		if (now - (self.lastServerPtsGainAt or 0)) <= 10 and self.lastServerPtsGain == pts then
+			delta = 0
+			sessionDelta = 0
+		elseif (now - (self.lastAutoMatchPtsAt or 0)) <= 20 and (self.lastAutoMatchPts or 0) > 0 then
+			delta = pts - self.lastAutoMatchPts
+			sessionDelta = delta
+			self.lastAutoMatchPtsAt = 0
+			self.lastAutoMatchPts = 0
+		else
+			delta = pts
+			sessionDelta = pts
 		end
 	end
 
 	if delta ~= 0 then
 		db.totalPoints = math.max(0, (db.totalPoints or 0) + delta)
+		if self.lastConfirmedServerTotal ~= nil and db.totalPoints > self.lastConfirmedServerTotal then
+			self.lastConfirmedServerTotal = db.totalPoints
+		end
 		self:AdvanceRankPoints(delta)
-		self.session.pts = math.max(0, (self.session.pts or 0) + delta)
+	end
+	if sessionDelta ~= 0 then
+		self.session.pts = math.max(0, (self.session.pts or 0) + sessionDelta)
 	end
 
 	self.lastChatPointsAt = now
@@ -1295,9 +1473,41 @@ end
 function NS:RecordMatch(mapName, isWin, queueSec, matchSec, customTime)
 	local db = self:EnsureDB()
 	local now = (GetTime and GetTime()) or 0
-	local ptsWin = db.bonusMode and self.PTS_BONUS_WIN or self.PTS_NORMAL_WIN
-	local ptsLoss = db.bonusMode and self.PTS_BONUS_LOSS or self.PTS_NORMAL_LOSS
-	local pts = isWin and ptsWin or ptsLoss
+
+	local pts, isBonus, verifiedPts = nil, false, false
+	local alreadyCreditedTotal, alreadyCreditedSession = false, false
+
+	if not self.lastChatMatchPtsUsed and (now - (self.lastChatMatchPtsAt or 0)) <= 12 and MatchesOutcomePts(self.lastChatMatchPts, isWin) then
+		pts = self.lastChatMatchPts
+		isBonus = (pts == self.PTS_BONUS_WIN or pts == self.PTS_BONUS_LOSS)
+		verifiedPts = true
+		alreadyCreditedTotal = true
+		alreadyCreditedSession = true
+		self.lastChatMatchPtsUsed = true
+	elseif not self.lastServerPtsGainUsed and (now - (self.lastServerPtsGainAt or 0)) <= 12 and MatchesOutcomePts(self.lastServerPtsGain, isWin) then
+		pts = self.lastServerPtsGain
+		isBonus = (pts == self.PTS_BONUS_WIN or pts == self.PTS_BONUS_LOSS)
+		verifiedPts = true
+		alreadyCreditedTotal = true
+		alreadyCreditedSession = false
+		self.lastServerPtsGainUsed = true
+	else
+		local mapBonus = self:IsMapBonusBG(mapName)
+		if mapBonus ~= nil then
+			isBonus = mapBonus
+		else
+			isBonus = db.bonusMode and true or false
+		end
+		pts = isWin and (isBonus and self.PTS_BONUS_WIN or self.PTS_NORMAL_WIN)
+			or (isBonus and self.PTS_BONUS_LOSS or self.PTS_NORMAL_LOSS)
+		verifiedPts = false
+		alreadyCreditedTotal = ((now - (self.lastChatPointsAt or 0)) <= 8)
+		alreadyCreditedSession = alreadyCreditedTotal
+	end
+
+	if verifiedPts then
+		self:RecordObservedMapBonus(mapName, isBonus)
+	end
 
 	local entry = {
 		time = customTime or (time and time()) or 0,
@@ -1306,7 +1516,9 @@ function NS:RecordMatch(mapName, isWin, queueSec, matchSec, customTime)
 		queueSec = math.max(0, tonumber(queueSec) or 0),
 		matchSec = math.max(0, tonumber(matchSec) or 0),
 		pts = pts,
-		bonus = db.bonusMode and true or false,
+		bonus = isBonus,
+		verifiedPts = verifiedPts,
+		sessionCredited = true,
 	}
 	table.insert(db.history, entry)
 	while #db.history > self.MAX_HISTORY do
@@ -1321,12 +1533,14 @@ function NS:RecordMatch(mapName, isWin, queueSec, matchSec, customTime)
 		self.session.streak = (self.session.streak or 0) < 0 and (self.session.streak - 1) or -1
 	end
 
-	if (now - (self.lastChatPointsAt or 0)) > 8 then
+	if not alreadyCreditedTotal then
 		db.totalPoints = math.max(0, (db.totalPoints or 0) + pts)
 		self:AdvanceRankPoints(pts)
-		self.session.pts = (self.session.pts or 0) + pts
 		self.lastAutoMatchPtsAt = now
 		self.lastAutoMatchPts = pts
+	end
+	if not alreadyCreditedSession then
+		self.session.pts = (self.session.pts or 0) + pts
 	end
 
 	if self.RefreshUI then self:RefreshUI() end
@@ -1352,6 +1566,22 @@ function NS:RemoveMatchAt(idx)
 	local removed = table.remove(history, idx)
 	if self.RefreshUI then self:RefreshUI() end
 	return removed
+end
+
+function NS:ToggleMatchBonusAt(idx)
+	local db = self:EnsureDB()
+	local history = db.history
+	if type(history) ~= "table" then return nil end
+	idx = tonumber(idx)
+	local h = idx and history[idx]
+	if type(h) ~= "table" then return nil end
+	h.bonus = not (h.bonus and true or false)
+	h.pts = h.win and (h.bonus and self.PTS_BONUS_WIN or self.PTS_NORMAL_WIN)
+		or (h.bonus and self.PTS_BONUS_LOSS or self.PTS_NORMAL_LOSS)
+	h.verifiedPts = true
+	self:RecordObservedMapBonus(h.map, h.bonus)
+	if self.RefreshUI then self:RefreshUI() end
+	return h
 end
 
 function NS:RestoreAutoMode()
@@ -1715,6 +1945,7 @@ SlashCmdList["WARLORDRANK"] = function(msg)
 		local cap = tonumber(b)
 		if total then
 			db.totalPoints = math.max(0, total)
+			NS.lastConfirmedServerTotal = nil
 			if cap and cap > 0 then db.weeklyCap = cap end
 			NS:SyncRankFromTotalPoints(true)
 			if NS.RefreshUI then NS:RefreshUI() end

@@ -1,5 +1,17 @@
 # Changelog
 
+## v4.8.1
+- **Weekly Bonus BG Detection & History Reconciliation (`Core.lua`, `Scanner.lua`, `BattlegroundTracker.lua`):**
+  - Added 4-layer Weekly Bonus BG detection and point attribution: (1) direct BG chat points tracking (`lastChatMatchPts`) before or after `RecordMatch`, (2) confirmed server point delta tracking (`RecordConfirmedServerTotal` / `OnServerPointsGain` / `ReconcileRecentMatchPoints`) across MajorFaction 2800, Currency, Reputation, and PvP UI scans, (3) Blizzard Holiday BG detection (`DetectHolidayBonusBG` via `C_PvP.GetHolidayBGInfo` / `GetHolidayBGInfo` / `GetBattlegroundInfo`), and (4) persistent per-map observed bonus memory (`db.observedMapBonus`) cleared automatically at weekly reset.
+  - Pre-syncs Faction 2800 & Currency APIs in `FinishActiveMatch` right before `RecordMatch` so alternating or bonus battlegrounds (e.g. WSG Bonus `+150p`/`+35p` even in Manual mode) log accurate points in History and chat output.
+  - Added `NS:ToggleMatchBonusAt(idx)` (plain **Right-click** on any row in Recent Matches) to manually flip Normal/Bonus points retroactively and teach per-map bonus memory.
+- **Reputation Chat Parser Guard & Single-Pass Event Refresh (`Scanner.lua`):**
+  - Updated `IsRankPointsCurrencyName` to match the live localized Faction 2800 name (`GetRankFactionName`) and restricted generic reputation-gain regexes in `ParseRankPointsFromText` to Rank Points / Faction 2800 messages only (eliminating false positives from WSG/AB battleground faction reputation in PT/DE/FR/RU/ZH clients).
+  - Deduplicated back-to-back `RefreshUI()` calls in `Scanner.lua` event handlers (`CHAT_MSG_*`, `CURRENCY_DISPLAY_UPDATE`, `PLAYER_PVP_*`, `PLAYER_ENTERING_WORLD`, `QUEST_TURNED_IN`).
+- **Visual, Layout & Localization Polish (`Locale.lua`, `UI.lua`, `EmbedPvP.lua`):**
+  - Added gold right-edge `bonusStripe`, gold `+150p`/`+35p` highlights in Recent Matches, gold map-name highlighting & Mode tooltip `Bonus BG:` line for the active bonus BG, alternating zebra shading on Map Breakdown rows, hoisted `SortMapKeysByTotal` comparator, wider `autoBadge` (`64px`) & History career stat labels (`60%`), removed awkward `-0p` manual quest formatting (`0p`), and highlighted positive session points in EmbedPvP.
+  - Added 3 localized strings (`TT_MATCH_TOGGLE_BONUS`, `TT_BONUS_BG_LABEL`, `MATCH_BONUS_TOGGLED_FMT`) across all 7 languages (`249/249` key parity).
+
 ## v4.8.0
 - **Eliminated Floating + Embed `0.65s` Refresh Loop & Tab-Gated `RefreshUI()` (`UI.lua`):**
   - Fixed a state mismatch between `EnsurePvPToggleButton` and `UpdateDockLayout` where floating mode + PvP Embed caused `UpdateDockLayout` and `RefreshPvPEmbed` to fire every `0.65s` even when nothing changed.

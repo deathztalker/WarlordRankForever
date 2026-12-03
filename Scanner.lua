@@ -18,6 +18,7 @@ local autoFullScanAttempts = 0
 local hookedPvPRoots = {}
 local hookedCharChildren = false
 local recentActiveQuests = {}
+local cachedRankFactionName = nil
 
 -- Buffers reutilizables (sin crear tablas ni closures en cada escaneo)
 local scanNorms = {}
@@ -128,9 +129,41 @@ local function NormalizeText(raw)
 	return s
 end
 
+local function GetRankFactionName()
+	if cachedRankFactionName then return cachedRankFactionName end
+	local fid = NS.RANK_FACTION_ID or 2800
+	local name = nil
+	if _G.C_MajorFactions and type(_G.C_MajorFactions.GetMajorFactionData) == "function" then
+		local ok, data = pcall(_G.C_MajorFactions.GetMajorFactionData, fid)
+		if ok and NS.IsPlain(data) and type(data) == "table" and NS.IsPlain(data.name) and type(data.name) == "string" and data.name ~= "" then
+			name = data.name
+		end
+	end
+	if not name and _G.C_Reputation and type(_G.C_Reputation.GetFactionDataByID) == "function" then
+		local ok, data = pcall(_G.C_Reputation.GetFactionDataByID, fid)
+		if ok and NS.IsPlain(data) and type(data) == "table" and NS.IsPlain(data.name) and type(data.name) == "string" and data.name ~= "" then
+			name = data.name
+		end
+	end
+	if not name and type(_G.GetFactionInfoByID) == "function" then
+		local ok, fname = pcall(_G.GetFactionInfoByID, fid)
+		if ok and NS.IsPlain(fname) and type(fname) == "string" and fname ~= "" then
+			name = fname
+		end
+	end
+	if name then
+		cachedRankFactionName = string.lower(FoldLatin(name))
+	end
+	return cachedRankFactionName
+end
+
 function NS.IsRankPointsCurrencyName(rawName)
 	if not NS.IsPlain(rawName) or type(rawName) ~= "string" or rawName == "" then return false end
 	local name = string.lower(FoldLatin(rawName))
+	local facName = GetRankFactionName()
+	if facName and facName ~= "" and string.find(name, facName, 1, true) ~= nil then
+		return true
+	end
 	return string.find(name, "puntos de rango", 1, true) ~= nil
 		or string.find(name, "rank points", 1, true) ~= nil
 		or string.find(name, "pontos de classificacao", 1, true) ~= nil
@@ -145,15 +178,8 @@ function NS.ParseRankPointsFromText(rawText)
 	if not NS.IsPlain(rawText) or type(rawText) ~= "string" or rawText == "" then return nil end
 	local norm = NormalizeText(rawText)
 	local low = string.lower(FoldLatin(norm))
-	local numStr = string.match(low, "puntos? de rango[^%d]*aumentad[oa] en%s*(%d[%d%.,]*)")
-		or string.match(low, "reputation with pvp rank points[^%d]*increased by%s*(%d[%d%.,]*)")
-		or string.match(low, "pvp rank points[^%d]*increased by%s*(%d[%d%.,]*)")
-		or string.match(low, "reputac[a]o[^%d]*aumentou em%s*(%d[%d%.,]*)")
-		or string.match(low, "ruf[^%d]*um%s*(%d[%d%.,]*)%s*erhoht")
-		or string.match(low, "reputation[^%d]*augmente de%s*(%d[%d%.,]*)")
-		or string.match(low, "репутац[^%d]*увеличена на%s*(%d[%d%.,]*)")
-		or string.match(norm, "声望提高了%s*(%d[%d%.,]*)")
-		or string.match(low, "(%d[%d%.,]*)%s*puntos? de rango")
+	local hasRankName = NS.IsRankPointsCurrencyName(norm)
+	local numStr = string.match(low, "(%d[%d%.,]*)%s*puntos? de rango")
 		or string.match(low, "puntos? de rango[^%d]*x?(%d[%d%.,]*)")
 		or string.match(low, "(%d[%d%.,]*)%s*rank points?")
 		or string.match(low, "rank points?[^%d]*x?(%d[%d%.,]*)")
@@ -164,6 +190,17 @@ function NS.ParseRankPointsFromText(rawText)
 		or string.match(low, "(%d[%d%.,]*)%s*очк[^%d]*ранга")
 		or string.match(norm, "(%d[%d%.,]*)%s*军阶点数")
 		or string.match(norm, "军阶点数[^%d]*(%d[%d%.,]*)")
+	if not numStr and hasRankName then
+		numStr = string.match(low, "aumentad[oa] en%s*(%d[%d%.,]*)")
+			or string.match(low, "aumento[^%d]*(%d[%d%.,]*)")
+			or string.match(low, "(%d[%d%.,]*)%s*p%.?%s*de%s*reputacion")
+			or string.match(low, "increased by%s*(%d[%d%.,]*)")
+			or string.match(low, "aumentou em%s*(%d[%d%.,]*)")
+			or string.match(low, "um%s*(%d[%d%.,]*)%s*erhoht")
+			or string.match(low, "augmente de%s*(%d[%d%.,]*)")
+			or string.match(low, "увеличена на%s*(%d[%d%.,]*)")
+			or string.match(norm, "声望提高了%s*(%d[%d%.,]*)")
+	end
 	if not numStr then return nil end
 	local pts = NS.ParseNumber(numStr)
 	if pts and pts > 0 then
@@ -327,6 +364,59 @@ local function HookKnownPvPRoots()
 	end
 end
 
+function NS:DetectHolidayBonusBG()
+	local db = self:EnsureDB()
+	local foundName = nil
+
+	if _G.C_PvP and type(_G.C_PvP.GetHolidayBGInfo) == "function" then
+		local ok, a, b = pcall(_G.C_PvP.GetHolidayBGInfo)
+		if ok then
+			if self.IsPlain(a) and type(a) == "table" then
+				local candidate = (self.IsPlain(a.bgName) and a.bgName) or (self.IsPlain(a.name) and a.name)
+				if (not self.IsPlain(a.isHoliday) or a.isHoliday ~= false) and type(candidate) == "string" and candidate ~= "" then
+					foundName = candidate
+				end
+			elseif self.IsPlain(b) and type(b) == "string" and b ~= "" then
+				foundName = b
+			end
+		end
+	end
+
+	if not foundName and type(_G.GetHolidayBGInfo) == "function" then
+		local ok, _, bgName = pcall(_G.GetHolidayBGInfo)
+		if ok and self.IsPlain(bgName) and type(bgName) == "string" and bgName ~= "" then
+			foundName = bgName
+		end
+	end
+
+	if not foundName and type(_G.GetNumBattlegroundTypes) == "function" and type(_G.GetBattlegroundInfo) == "function" then
+		local okN, num = pcall(_G.GetNumBattlegroundTypes)
+		if okN and self.IsPlain(num) and type(num) == "number" and num > 0 then
+			for i = 1, num do
+				local okI, localizedName, _, isHoliday, isRandom = pcall(_G.GetBattlegroundInfo, i)
+				if okI and self.IsPlain(isHoliday) and isHoliday == true
+					and (not self.IsPlain(isRandom) or not isRandom)
+					and self.IsPlain(localizedName) and type(localizedName) == "string" and localizedName ~= "" then
+					foundName = localizedName
+					break
+				end
+			end
+		end
+	end
+
+	local nowSec = (time and time()) or 0
+	if foundName and foundName ~= "" then
+		db.holidayBonusMap = foundName
+		db.holidayBonusAt = nowSec
+		return foundName
+	end
+
+	if type(db.holidayBonusMap) == "string" and db.holidayBonusMap ~= "" and (nowSec - (db.holidayBonusAt or 0)) <= 86400 then
+		return db.holidayBonusMap
+	end
+	return nil
+end
+
 function NS:TrySyncFromMajorFactionAPI(silent)
 	if not self.GetMajorFactionRankInfo then return false, false end
 	local level, earned, need = self:GetMajorFactionRankInfo()
@@ -381,6 +471,11 @@ function NS:TrySyncFromMajorFactionAPI(silent)
 	if derivedTotal and derivedTotal > 0 and db.totalPoints ~= derivedTotal then
 		db.totalPoints = derivedTotal
 		changed = true
+	end
+	if derivedTotal and derivedTotal > 0 and self.RecordConfirmedServerTotal then
+		if self:RecordConfirmedServerTotal(derivedTotal, "majorFaction") then
+			changed = true
+		end
 	end
 
 	if (db.highestRankNumber or 0) > 14 or (db.highestRankNumber or 0) < 0 then
@@ -680,14 +775,19 @@ function NS:TrySyncFromCurrencyAPI(silent)
 		local maxQty = self.IsPlain(info.maxQuantity) and type(info.maxQuantity) == "number" and info.maxQuantity or nil
 
 		local bestTot = (earned and earned > 0 and (not qty or earned >= qty)) and earned or qty
-		if bestTot and bestTot > 0 and db.totalPoints ~= bestTot then
+		if bestTot and bestTot > 0 then
 			local offRank = self.GetOfficialRankNumber and self:GetOfficialRankNumber() or nil
 			local floorPts = (offRank and offRank > 0 and self.GetRankCumStart) and self:GetRankCumStart(offRank) or 0
 			if bestTot >= floorPts then
-				db.totalPoints = bestTot
-				updated = true
-				if self.SyncRankFromTotalPoints then
-					self:SyncRankFromTotalPoints(false)
+				if db.totalPoints ~= bestTot then
+					db.totalPoints = bestTot
+					updated = true
+					if self.SyncRankFromTotalPoints then
+						self:SyncRankFromTotalPoints(false)
+					end
+				end
+				if self.RecordConfirmedServerTotal and self:RecordConfirmedServerTotal(bestTot, "currency") then
+					updated = true
 				end
 			end
 		end
@@ -796,9 +896,14 @@ function NS:TrySyncFromReputationAPI(silent)
 	if cumStart ~= nil then
 		local derivedTotal = cumStart + cur
 		local floorPts = (officialRank and officialRank > 0 and self.GetRankCumStart) and self:GetRankCumStart(officialRank) or 0
-		if derivedTotal >= floorPts and derivedTotal > 0 and db.totalPoints ~= derivedTotal then
-			db.totalPoints = derivedTotal
-			updated = true
+		if derivedTotal >= floorPts and derivedTotal > 0 then
+			if db.totalPoints ~= derivedTotal then
+				db.totalPoints = derivedTotal
+				updated = true
+			end
+			if self.RecordConfirmedServerTotal and self:RecordConfirmedServerTotal(derivedTotal, "reputation") then
+				updated = true
+			end
 		end
 	end
 
@@ -1459,6 +1564,9 @@ local function ExtractFromStrings(db)
 						db.weeklyCap = capVal
 						updated = true
 					end
+					if totVal > 0 and NS.RecordConfirmedServerTotal and NS:RecordConfirmedServerTotal(totVal, "ui") then
+						updated = true
+					end
 					gotTotal = true
 					matchedPts = true
 					NS:Debug("Match total/cap: " .. totVal .. " / " .. capVal)
@@ -1684,6 +1792,9 @@ local function ExtractFromStrings(db)
 								db.weeklyCap = bVal
 								updated = true
 							end
+							if aVal > 0 and NS.RecordConfirmedServerTotal and NS:RecordConfirmedServerTotal(aVal, "ui") then
+								updated = true
+							end
 							gotTotal = true
 							NoteOwner(owner, scanOwnerNames[i])
 						elseif not gotRankPts and bVal >= 200 and bVal <= 6000 and bVal < (db.weeklyCap or 8400) then
@@ -1808,6 +1919,7 @@ end
 
 function NS:ScanPvPUI(forceFull)
 	local db = self:EnsureDB()
+	self:DetectHolidayBonusBG()
 	local apiChanged = self:TrySyncFromCurrencyAPI(true)
 	local mfChanged, mfActive = self:TrySyncFromMajorFactionAPI(true)
 	if mfChanged then
@@ -1982,8 +2094,11 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 			autoFullScanAttempts = 0
 			NS:AddChatPoints(pts)
 			NS:SyncCharacterPvPStats()
-			NS:TrySyncFromCurrencyAPI()
-			NS:TrySyncFromReputationAPI()
+			local anyUp = NS:TrySyncFromCurrencyAPI(true)
+			if not NS:TrySyncFromMajorFactionAPI(true) and NS:TrySyncFromReputationAPI(true) then
+				anyUp = true
+			end
+			if anyUp and NS.RefreshUI then NS:RefreshUI() end
 			if IsPvPFrameShown() then NS:ScheduleScan(0.2, true) end
 		elseif NS.db and NS.db.debug then
 			local norm = NormalizeText(arg1)
@@ -1994,24 +2109,30 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 		end
 	elseif event == "CURRENCY_DISPLAY_UPDATE" then
 		autoFullScanAttempts = 0
-		NS:TrySyncFromCurrencyAPI()
-		NS:TrySyncFromReputationAPI()
+		local anyUp = NS:TrySyncFromCurrencyAPI(true)
+		local mfChanged, mfActive = NS:TrySyncFromMajorFactionAPI(true)
+		if mfChanged then anyUp = true end
+		if not mfActive and NS:TrySyncFromReputationAPI(true) then anyUp = true end
+		if anyUp and NS.RefreshUI then NS:RefreshUI() end
 		if IsPvPFrameShown() then NS:ScheduleScan(0.2, false) end
 	elseif event == "PLAYER_PVP_KILLS_CHANGED" or event == "PLAYER_PVP_RANK_CHANGED" or event == "PVP_RATED_STATS_UPDATE" or event == "HONOR_XP_UPDATE" or event == "UPDATE_BATTLEFIELD_SCORE" or event == "HONOR_CURRENCY_UPDATE" then
 		if event == "PLAYER_PVP_RANK_CHANGED" or event == "UPDATE_BATTLEFIELD_SCORE" then
 			autoFullScanAttempts = 0
 		end
 		NS:SyncCharacterPvPStats()
-		NS:TrySyncFromCurrencyAPI()
-		NS:TrySyncFromReputationAPI()
+		local anyUp = NS:TrySyncFromCurrencyAPI(true)
+		if NS:TrySyncFromReputationAPI(true) then anyUp = true end
+		if anyUp and NS.RefreshUI then NS:RefreshUI() end
 		if IsPvPFrameShown() then NS:ScheduleScan(0.2, true) end
 	elseif event == "UPDATE_FACTION" or event == "MAJOR_FACTION_RENOWN_LEVEL_CHANGED" or event == "MAJOR_FACTION_UNLOCKED" then
 		NS:TrySyncFromMajorFactionAPI()
 	elseif event == "PLAYER_ENTERING_WORLD" then
-		NS:TrySyncFromMajorFactionAPI()
+		NS:DetectHolidayBonusBG()
+		local anyUp = NS:TrySyncFromMajorFactionAPI(true)
+		if NS:TrySyncFromCurrencyAPI(true) then anyUp = true end
 		NS:SyncCharacterPvPStats()
-		NS:TrySyncFromCurrencyAPI()
 		NS:ScanWeeklyPvPQuests()
+		if anyUp and NS.RefreshUI then NS:RefreshUI() end
 	elseif event == "ADDON_LOADED" then
 		if arg1 == "Blizzard_PVPUI" or arg1 == "Blizzard_HonorFrame" then
 			HookKnownPvPRoots()
@@ -2061,8 +2182,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 			end
 		end
 		NS:ScanWeeklyPvPQuests()
-		NS:TrySyncFromCurrencyAPI()
-		NS:TrySyncFromReputationAPI()
+		local anyUp = NS:TrySyncFromCurrencyAPI(true)
+		if NS:TrySyncFromReputationAPI(true) then anyUp = true end
+		if anyUp and NS.RefreshUI then NS:RefreshUI() end
 		if IsPvPFrameShown() then NS:ScheduleScan(0.3, true) end
 	elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_ACCEPTED" or event == "QUEST_REMOVED" then
 		NS:ScanWeeklyPvPQuests()
@@ -2073,10 +2195,11 @@ function NS:InitScanner()
 	if self.scannerInitialized then return end
 	self.scannerInitialized = true
 
-	self:TrySyncFromMajorFactionAPI()
+	self:DetectHolidayBonusBG()
+	self:TrySyncFromMajorFactionAPI(true)
 	self:SyncCharacterPvPStats()
-	self:TrySyncFromCurrencyAPI()
-	self:TrySyncFromReputationAPI()
+	self:TrySyncFromCurrencyAPI(true)
+	self:TrySyncFromReputationAPI(true)
 	self:ScanWeeklyPvPQuests()
 	HookKnownPvPRoots()
 

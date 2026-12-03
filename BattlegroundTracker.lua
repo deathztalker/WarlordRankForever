@@ -147,6 +147,15 @@ local function FinishActiveMatch(qState, winner, now)
 
 	lastRecordedMatchAt = now
 	lastRecordedMatchMap = mapName
+	if NS.DetectHolidayBonusBG then NS:DetectHolidayBonusBG() end
+	local mfActive = false
+	if NS.TrySyncFromMajorFactionAPI then
+		local _, active = NS:TrySyncFromMajorFactionAPI(true)
+		mfActive = active and true or false
+	end
+	if not mfActive and NS.TrySyncFromCurrencyAPI then
+		NS:TrySyncFromCurrencyAPI(true)
+	end
 	local entry = NS:RecordMatch(mapName, isWin, queueSec, matchSec)
 	local db = NS:EnsureDB()
 	local L = NS.L

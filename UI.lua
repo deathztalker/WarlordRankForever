@@ -1127,6 +1127,10 @@ local function ShowKPITooltip(card, kind)
 	elseif kind == "mode" then
 		GameTooltip:AddLine(L.TT_MODE_TITLE, theme.glow[1], theme.glow[2], theme.glow[3])
 		GameTooltip:AddDoubleLine(L.TT_PTS_WL, string.format("+%d / +%d", st.ptsWin, st.ptsLoss), 0.8, 0.8, 0.8, 1, 0.88, 0.40)
+		local bonusBG = NS.GetActiveBonusBGName and NS:GetActiveBonusBGName() or nil
+		if bonusBG and bonusBG ~= "" then
+			GameTooltip:AddDoubleLine(L.TT_BONUS_BG_LABEL, bonusBG, 0.8, 0.8, 0.8, 1.0, 0.84, 0.28)
+		end
 		GameTooltip:AddDoubleLine(L.TT_MODE_DETECT, db.autoMode and L.AUTO_TAG or L.MANUAL_TAG, 0.8, 0.8, 0.8, 0.45, 0.92, 0.58)
 		GameTooltip:AddDoubleLine(L.HOURS_DAY .. ":", string.format("%.1fh/%s (%s)", st.hoursPerDay, L.DAY_SHORT or "d", st.usingAutoHours and L.MEASURED_TAG or L.MANUAL_TAG), 0.8, 0.8, 0.8, 1, 1, 1)
 		GameTooltip:AddLine(" "); GameTooltip:AddLine(L.TT_MODE_CLICK, 0.55, 0.82, 1.0)
@@ -1372,7 +1376,7 @@ local function MakeStatCell(parent, xOff, yOff, w, lblText, valColor)
 
 	local lbl = MakeText(cell, "GameFontHighlightSmall", "LEFT")
 	lbl:SetPoint("LEFT", 0, 0)
-	lbl:SetWidth(math.floor(w * 0.54))
+	lbl:SetWidth(math.floor(w * 0.60))
 	lbl:SetText(lblText)
 	lbl:SetTextColor(0.76, 0.80, 0.88)
 
@@ -1431,6 +1435,7 @@ local function ShowMatchTooltip(row)
 		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine(L.TT_SCROLL_HIST, 0.55, 0.82, 1.0)
 	end
+	GameTooltip:AddLine(L.TT_MATCH_TOGGLE_BONUS, 1.0, 0.86, 0.34)
 	GameTooltip:AddLine(L.TT_MATCH_DELETE, 1.0, 0.56, 0.45)
 	GameTooltip:Show()
 end
@@ -1451,13 +1456,13 @@ local function BuildHistoryTab(parent, theme)
 	statsCard:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	AttachHoverHighlight(statsCard, 1.0, 0.88, 0.42, 0.07)
 
-	local colW = 162
-	ui.statHKLife = MakeStatCell(statsCard, 10,  -6,  colW, L.HK_LIFETIME, { 1.0, 0.86, 0.30 })
-	ui.statHKDay  = MakeStatCell(statsCard, 182, -6,  colW, L.TODAY_SHORT .. " / " .. L.YESTERDAY_SHORT .. ":", { 0.45, 0.90, 1.0 })
-	ui.statHKWk   = MakeStatCell(statsCard, 10,  -25, colW, L.WEEK_SHORT .. " / " .. L.LAST_WEEK_SHORT .. ":", { 0.45, 0.92, 0.58 })
-	ui.statMaxR   = MakeStatCell(statsCard, 182, -25, colW, L.HIGHEST_RANK, { 0.98, 0.82, 0.28 })
-	ui.statBGs    = MakeStatCell(statsCard, 10,  -44, colW, L.CAREER_BGS, { 0.95, 0.96, 0.98 })
-	ui.statTime   = MakeStatCell(statsCard, 182, -44, colW, L.CAREER_PLAYTIME, { 0.75, 0.86, 1.0 })
+	local leftW, rightW = 168, 164
+	ui.statHKLife = MakeStatCell(statsCard, 8,   -6,  leftW,  L.HK_LIFETIME, { 1.0, 0.86, 0.30 })
+	ui.statHKDay  = MakeStatCell(statsCard, 180, -6,  rightW, L.TODAY_SHORT .. " / " .. L.YESTERDAY_SHORT .. ":", { 0.45, 0.90, 1.0 })
+	ui.statHKWk   = MakeStatCell(statsCard, 8,   -25, leftW,  L.WEEK_SHORT .. " / " .. L.LAST_WEEK_SHORT .. ":", { 0.45, 0.92, 0.58 })
+	ui.statMaxR   = MakeStatCell(statsCard, 180, -25, rightW, L.HIGHEST_RANK, { 0.98, 0.82, 0.28 })
+	ui.statBGs    = MakeStatCell(statsCard, 8,   -44, leftW,  L.CAREER_BGS, { 0.95, 0.96, 0.98 })
+	ui.statTime   = MakeStatCell(statsCard, 180, -44, rightW, L.CAREER_PLAYTIME, { 0.75, 0.86, 1.0 })
 
 	local mapHdr = MakeText(parent, "GameFontNormalSmall", "LEFT")
 	mapHdr:SetPoint("TOPLEFT", 14, -74)
@@ -1496,18 +1501,22 @@ local function BuildHistoryTab(parent, theme)
 			row:EnableMouseWheel(true)
 			row:SetScript("OnMouseWheel", function(_, delta) ScrollMaps(delta) end)
 		end
-		ApplyCardBackdrop(row, { 0.075, 0.08, 0.115, 0.92 }, { 0.04, 0.045, 0.07, 0.94 }, bd, 0.55)
+		if (i % 2 == 0) then
+			ApplyCardBackdrop(row, { 0.055, 0.060, 0.095, 0.92 }, { 0.032, 0.035, 0.058, 0.94 }, bd, 0.48)
+		else
+			ApplyCardBackdrop(row, { 0.075, 0.080, 0.115, 0.92 }, { 0.040, 0.045, 0.070, 0.94 }, bd, 0.55)
+		end
 		row:SetScript("OnEnter", function(r) ShowMapTooltip(r) end)
 		row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 		AttachHoverHighlight(row, gl[1], gl[2], gl[3], 0.08)
 
 		local name = MakeText(row, "GameFontHighlightSmall", "LEFT")
 		name:SetPoint("LEFT", 7, 0)
-		name:SetWidth(114)
+		name:SetWidth(112)
 
 		local bar = CreateFrame("StatusBar", nil, row)
-		bar:SetPoint("LEFT", name, "RIGHT", 5, 0)
-		bar:SetSize(72, 7)
+		bar:SetPoint("LEFT", name, "RIGHT", 4, 0)
+		bar:SetSize(56, 7)
 		bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
 		bar:SetMinMaxValues(0, 100)
 		bar:SetValue(0)
@@ -1522,7 +1531,7 @@ local function BuildHistoryTab(parent, theme)
 
 		local stat = MakeText(row, "GameFontHighlightSmall", "RIGHT")
 		stat:SetPoint("RIGHT", -7, 0)
-		stat:SetPoint("LEFT", bar, "RIGHT", 5, 0)
+		stat:SetPoint("LEFT", bar, "RIGHT", 4, 0)
 
 		row.name = name
 		row.bar = bar
@@ -1580,11 +1589,22 @@ local function BuildHistoryTab(parent, theme)
 		row:SetScript("OnEnter", function(r) ShowMatchTooltip(r) end)
 		row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 		row:SetScript("OnMouseUp", function(r, mouseBtn)
-			if mouseBtn == "RightButton" and IsShiftKeyDown and IsShiftKeyDown() and r._matchIdx then
-				local rem = NS:RemoveMatchAt(r._matchIdx)
-				if GameTooltip and GameTooltip:IsOwned(r) then GameTooltip:Hide() end
-				if rem then
-					NS.Print(string.format(NS.L.MATCH_REMOVED_FMT, rem.map or NS.L.UNKNOWN_MAP, NS.FormatMMSS(rem.matchSec)))
+			if mouseBtn == "RightButton" and r._matchIdx then
+				if IsShiftKeyDown and IsShiftKeyDown() then
+					local rem = NS:RemoveMatchAt(r._matchIdx)
+					if GameTooltip and GameTooltip:IsOwned(r) then GameTooltip:Hide() end
+					if rem then
+						NS.Print(string.format(NS.L.MATCH_REMOVED_FMT, rem.map or NS.L.UNKNOWN_MAP, NS.FormatMMSS(rem.matchSec)))
+					end
+				else
+					local updated = NS.ToggleMatchBonusAt and NS:ToggleMatchBonusAt(r._matchIdx)
+					if updated then
+						local modeWord = updated.bonus and NS.L.MODE_BONUS_SHORT or NS.L.MODE_NORMAL_SHORT
+						NS.Print(string.format(NS.L.MATCH_BONUS_TOGGLED_FMT, updated.map or NS.L.UNKNOWN_MAP, updated.pts or 0, modeWord))
+						if GameTooltip and GameTooltip:IsOwned(r) then
+							ShowMatchTooltip(r)
+						end
+					end
 				end
 			end
 		end)
@@ -1595,6 +1615,13 @@ local function BuildHistoryTab(parent, theme)
 		stripe:SetPoint("BOTTOMLEFT", 1, 1)
 		stripe:SetWidth(3)
 		SetSolidColor(stripe, 0.22, 0.88, 0.48, 0.9)
+
+		local bonusStripe = row:CreateTexture(nil, "ARTWORK", nil, 2)
+		bonusStripe:SetPoint("TOPRIGHT", -1, -1)
+		bonusStripe:SetPoint("BOTTOMRIGHT", -1, 1)
+		bonusStripe:SetWidth(2)
+		SetSolidColor(bonusStripe, 1.0, 0.80, 0.22, 0.92)
+		bonusStripe:Hide()
 
 		local res = MakeText(row, "GameFontHighlightSmall", "LEFT")
 		res:SetPoint("LEFT", 8, 0)
@@ -1610,6 +1637,7 @@ local function BuildHistoryTab(parent, theme)
 		info:SetTextColor(0.80, 0.84, 0.90)
 
 		row.stripe = stripe
+		row.bonusStripe = bonusStripe
 		row.res = res
 		row.map = map
 		row.info = info
@@ -2052,6 +2080,13 @@ local function BuildSettingsTab(parent, theme, db)
 end
 
 local mapSortKeys = {}
+local activeMapStats = nil
+local function SortMapKeysByTotal(a, b)
+	local ma = activeMapStats and activeMapStats[a]
+	local mb = activeMapStats and activeMapStats[b]
+	return (ma and ma.total or 0) > (mb and mb.total or 0)
+end
+
 RefreshHistoryTab = function(st, db)
 	local L = NS.L
 
@@ -2084,10 +2119,8 @@ RefreshHistoryTab = function(st, db)
 		mapSortKeys[nMaps] = mName
 	end
 	if nMaps > 1 then
-		table.sort(mapSortKeys, function(a, b)
-			local ma, mb = st.byMap[a], st.byMap[b]
-			return (ma and ma.total or 0) > (mb and mb.total or 0)
-		end)
+		activeMapStats = st.byMap
+		table.sort(mapSortKeys, SortMapKeysByTotal)
 	end
 
 	local maxMapScroll = math.max(0, nMaps - 3)
@@ -2100,6 +2133,7 @@ RefreshHistoryTab = function(st, db)
 		end
 	end
 
+	local bonusMapKey = NS.GetActiveBonusBGName and NS.NormalizeMapKey and NS.NormalizeMapKey(NS:GetActiveBonusBGName()) or ""
 	for i = 1, 3 do
 		local row = ui.mapRows[i]
 		local mName = mapSortKeys[mapScroll + i]
@@ -2109,6 +2143,11 @@ RefreshHistoryTab = function(st, db)
 			row._mapStat = ms
 			local mwr = (ms.total > 0) and (ms.wins * 100 / ms.total) or 0
 			row.name:SetText(mName)
+			if bonusMapKey ~= "" and NS.NormalizeMapKey(mName) == bonusMapKey then
+				row.name:SetTextColor(1.0, 0.86, 0.34)
+			else
+				row.name:SetTextColor(0.92, 0.94, 0.98)
+			end
 			row.bar:SetValue(mwr)
 			if mwr >= 55 then
 				row.bar:SetStatusBarColor(0.24, 0.84, 0.48, 1)
@@ -2153,14 +2192,19 @@ RefreshHistoryTab = function(st, db)
 					SetSolidColor(row.stripe, 0.95, 0.30, 0.26, 0.92)
 				end
 			end
+			if row.bonusStripe then
+				row.bonusStripe:SetShown(h.bonus == true)
+			end
 			row.res:SetText(h.win and ("|cff44ee66" .. L.WIN_TAG .. "|r") or ("|cffff5555" .. L.LOSS_TAG .. "|r"))
 			row.map:SetText(h.map or L.UNKNOWN_MAP)
+			local pShort = L.PTS_SHORT or "p"
+			local ptsStr = h.bonus and string.format("|cffffcc33+%d%s|r", h.pts or 0, pShort) or string.format("+%d%s", h.pts or 0, pShort)
 			local dateStr = NS.FormatShortDate and NS.FormatShortDate(h.time) or ""
 			local durStr = NS.FormatMMSS(h.matchSec)
 			if dateStr ~= "" then
-				row.info:SetText(string.format("+%d%s · %s · %s", h.pts or 0, L.PTS_SHORT or "p", durStr, dateStr))
+				row.info:SetText(string.format("%s · %s · %s", ptsStr, durStr, dateStr))
 			else
-				row.info:SetText(string.format("+%d%s · %s", h.pts or 0, L.PTS_SHORT or "p", durStr))
+				row.info:SetText(string.format("%s · %s", ptsStr, durStr))
 			end
 			row:Show()
 		elseif row then
@@ -2381,7 +2425,7 @@ function NS:RefreshUI()
 			SetSolidColor(ui.weeklyStripe, 0.35, 0.75, 1.0, 1)
 			ui.weeklyText:SetTextColor(0.55, 0.85, 1.0)
 			ui.weeklyText:SetText(string.format(L.WEEKLY_MANUAL_FMT, st.effectiveQuests))
-			ui.weeklyBadge:SetText(string.format("-%d%s", st.questBonus, pShort))
+			ui.weeklyBadge:SetText((st.questBonus or 0) > 0 and string.format("-%d%s", st.questBonus, pShort) or ("0" .. pShort))
 			ui.weeklyBadge:SetTextColor(0.45, 0.90, 0.55)
 		elseif w.ready > 0 then
 			local readyQuest = nil
@@ -3023,7 +3067,7 @@ function NS:InitUI()
 
 	local autoBadge = MakeText(f, "GameFontHighlightSmall", "RIGHT")
 	autoBadge:SetPoint("RIGHT", scanBtn, "LEFT", -5, 8)
-	autoBadge:SetWidth(58)
+	autoBadge:SetWidth(64)
 	autoBadge:SetText(L.BADGE_AUTO)
 
 	local autoBadgeBtn = CreateFrame("Button", nil, f)

@@ -473,7 +473,9 @@ function NS:UpdatePvPEmbedStatus()
 	end
 
 	local ses = self.session or { wins = 0, losses = 0, pts = 0 }
-	emb.rSession:SetText(string.format("%d%s-%d%s (+%d%s)", ses.wins or 0, L.W_SHORT, ses.losses or 0, L.L_SHORT, ses.pts or 0, L.PTS_SHORT or "p"))
+	local ptsVal = ses.pts or 0
+	local ptsText = (ptsVal > 0) and string.format("|cffffcc33+%d%s|r", ptsVal, L.PTS_SHORT or "p") or string.format("+%d%s", ptsVal, L.PTS_SHORT or "p")
+	emb.rSession:SetText(string.format("%d%s-%d%s (%s)", ses.wins or 0, L.W_SHORT, ses.losses or 0, L.L_SHORT, ptsText))
 end
 
 function NS:RefreshPvPEmbed()
@@ -566,7 +568,12 @@ function NS:RefreshPvPEmbed()
 	emb.lStats:SetText(string.format("WR %.0f%% · %s/%s %s/%s", st.wrPct, L.QUEUE, L.BG_SHORT, NS.FormatMin(st.queueMin), NS.FormatMin(st.matchMin)))
 	if not db.autoQuests then
 		emb.lWeekly:SetTextColor(0.45, 0.85, 1.0)
-		emb.lWeekly:SetText(string.format(L.EMB_WEEKLY_PROG, st.questBonus or 0))
+		local qb = st.questBonus or 0
+		if qb > 0 then
+			emb.lWeekly:SetText(string.format(L.EMB_WEEKLY_PROG, qb))
+		else
+			emb.lWeekly:SetText(string.gsub(string.format(L.EMB_WEEKLY_PROG, 0), "%-0", "0"))
+		end
 	elseif w.ready > 0 then
 		emb.lWeekly:SetTextColor(1.0, 0.88, 0.28)
 		emb.lWeekly:SetText(string.format(L.EMB_WEEKLY_READY, w.readyPts or 0))
