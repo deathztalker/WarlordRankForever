@@ -1,5 +1,12 @@
 # Changelog
 
+## v4.7.2
+- **First-Match Bonus/Normal History Reconciliation (`Core.lua`):**
+  - Updated `AddChatPoints` so when Weekly Bonus activates or ends and `RecordMatch` logs just ahead of `CHAT_MSG_COMBAT_FACTION_CHANGE`, the newly recorded match entry in `db.history` automatically reconciles `pts` (`+150p` / `+35p` vs `+100p` / `+25p`) and `bonus` flag as well as total points.
+- **Glued Animated Quest-Bonus Bar Preview, Minimap Drag Guard & Quest Settings Polish (`UI.lua`):**
+  - Linked `UpdateBarQuestPreview` directly to `barLerpFrame:OnUpdate` and `SetBarTarget` so the golden pending-quest segment smoothly follows the animated fill tip instead of detaching mid-lerp.
+  - Widened `questSubBtn` (`56px`) so large bonuses (`-10000`) never truncate, added live completed/manual breakdown lines to `showQuestTip()`, and added an `OnHide` cleanup handler on `CreateMinimapButton` to prevent dangling `OnUpdate` drag handlers.
+
 ## v4.7.1
 - **Golden Quest-Bonus Segment on Weekly Cap Bar (`UI.lua`, `EmbedPvP.lua`):**
   - Added a translucent golden projection segment (`SetBarQuestPreview`) onto the **Weekly Cap** progress bar (both in the Overview tab and in the embedded PvP frame) showing visually how much closer your pending weekly PvP quests (`-500p`, `-750p`, `-1000p`, etc.) bring you to cap.

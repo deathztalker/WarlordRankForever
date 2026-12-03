@@ -292,6 +292,29 @@ local function UpdateBarSpark(widget)
 	end
 end
 
+local function UpdateBarQuestPreview(widget)
+	if not widget or not widget.questPreview or not widget.bar then return end
+	local safeMax = math.max(1, tonumber(widget.targetMax) or 1)
+	local c = NS.Clamp(tonumber(widget.dispVal) or 0, 0, safeMax)
+	local b = math.max(0, tonumber(widget.questBonus) or 0)
+	if b <= 0 or c >= safeMax then
+		widget.questPreview:Hide()
+		return
+	end
+	local startFrac = c / safeMax
+	local endFrac = NS.Clamp((c + b) / safeMax, startFrac, 1)
+	local rawW = widget.bar:GetWidth()
+	local bw = (rawW and rawW > 10) and rawW or (widget.fixedWidth or 350)
+	local x1 = math.floor(bw * startFrac + 0.5)
+	local segW = math.max(2, math.floor(bw * (endFrac - startFrac) + 0.5))
+	if x1 + segW > bw then segW = math.max(1, bw - x1) end
+	widget.questPreview:ClearAllPoints()
+	widget.questPreview:SetPoint("TOPLEFT", widget.bar, "TOPLEFT", x1, -1)
+	widget.questPreview:SetPoint("BOTTOMLEFT", widget.bar, "BOTTOMLEFT", x1, 1)
+	widget.questPreview:SetWidth(segW)
+	widget.questPreview:Show()
+end
+
 barLerpFrame:SetScript("OnUpdate", function(_, elapsed)
 	local anyActive = false
 	local step = math.min(1, elapsed * 10)
@@ -308,6 +331,7 @@ barLerpFrame:SetScript("OnUpdate", function(_, elapsed)
 			end
 			w.bar:SetValue(NS.Clamp(w.dispVal, 0, math.max(1, w.targetMax or 1)))
 			UpdateBarSpark(w)
+			UpdateBarQuestPreview(w)
 		end
 	end
 	if not anyActive then
@@ -333,6 +357,7 @@ local function SetBarTarget(widget, cur, maxV, instant)
 		widget.animating = false
 		widget.bar:SetValue(safeCur)
 		UpdateBarSpark(widget)
+		UpdateBarQuestPreview(widget)
 	else
 		if safeCur > (widget.dispVal or 0) + 0.5 and widget.flashTex then
 			TriggerFlash(widget.flashTex, widget.flashAnim)
@@ -359,25 +384,10 @@ UI.SetBarFillGradient = SetBarFillGradient
 
 local function SetBarQuestPreview(widget, cur, bonus, maxV)
 	if not widget or not widget.questPreview or not widget.bar then return end
-	local safeMax = math.max(1, tonumber(maxV) or 1)
-	local c = NS.Clamp(tonumber(cur) or 0, 0, safeMax)
-	local b = math.max(0, tonumber(bonus) or 0)
-	if b <= 0 or c >= safeMax then
-		widget.questPreview:Hide()
-		return
-	end
-	local startFrac = c / safeMax
-	local endFrac = NS.Clamp((c + b) / safeMax, startFrac, 1)
-	local rawW = widget.bar:GetWidth()
-	local bw = (rawW and rawW > 10) and rawW or (widget.fixedWidth or 350)
-	local x1 = math.floor(bw * startFrac + 0.5)
-	local segW = math.max(2, math.floor(bw * (endFrac - startFrac) + 0.5))
-	if x1 + segW > bw then segW = math.max(1, bw - x1) end
-	widget.questPreview:ClearAllPoints()
-	widget.questPreview:SetPoint("TOPLEFT", widget.bar, "TOPLEFT", x1, -1)
-	widget.questPreview:SetPoint("BOTTOMLEFT", widget.bar, "BOTTOMLEFT", x1, 1)
-	widget.questPreview:SetWidth(segW)
-	widget.questPreview:Show()
+	widget.questBonus = math.max(0, tonumber(bonus) or 0)
+	if maxV ~= nil then widget.targetMax = math.max(1, tonumber(maxV) or 1) end
+	if widget.dispVal == nil and cur ~= nil then widget.dispVal = tonumber(cur) or 0 end
+	UpdateBarQuestPreview(widget)
 end
 UI.SetBarQuestPreview = SetBarQuestPreview
 
@@ -1774,7 +1784,7 @@ local function BuildSettingsTab(parent, theme, db)
 
 	local questSubBtn = CreateFrame("Button", nil, questRow)
 	questSubBtn:SetPoint("RIGHT", 0, 0)
-	questSubBtn:SetSize(50, 18)
+	questSubBtn:SetSize(56, 18)
 	AttachHoverHighlight(questSubBtn, theme.glow[1], theme.glow[2], theme.glow[3], 0.14)
 	questSubBtn:SetScript("OnClick", function()
 		db.autoQuests = false
@@ -1840,9 +1850,16 @@ local function BuildSettingsTab(parent, theme, db)
 	local function showQuestTip()
 		if not GameTooltip then return end
 		local Lc = NS.L
+		local stCur = NS:ComputeStats()
 		GameTooltip:SetOwner(questRow, "ANCHOR_RIGHT")
 		GameTooltip:ClearLines()
 		GameTooltip:AddLine(Lc.WEEKLY_TT_TITLE, theme.glow[1], theme.glow[2], theme.glow[3])
+		if db.autoQuests then
+			GameTooltip:AddDoubleLine(Lc.WEEKLY_TT_STATE, string.format("%d/%d (-%d %s)", stCur.weekly.completed, stCur.weekly.target, stCur.questBonus, Lc.PTS_UNIT or "pts"), 0.8, 0.8, 0.8, 1, 0.88, 0.40)
+		else
+			GameTooltip:AddDoubleLine(Lc.TT_ACTIVE_SOURCE, string.format("%d × %d = -%d %s", stCur.effectiveQuests, stCur.manualQuestPts or NS.QUEST_PTS, stCur.questBonus, Lc.PTS_UNIT or "pts"), 0.8, 0.8, 0.8, 0.45, 0.90, 1.0)
+		end
+		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine(Lc.TT_SET_QUESTS_DESC, 0.85, 0.88, 0.94, true)
 		GameTooltip:AddLine(Lc.TT_QUEST_PTS_CLICK, 0.55, 0.82, 1.0, true)
 		GameTooltip:Show()
@@ -2745,6 +2762,10 @@ local function CreateMinimapButton(theme)
 	end)
 
 	b:SetScript("OnDragStop", function(selfBtn)
+		selfBtn:UnlockHighlight()
+		selfBtn:SetScript("OnUpdate", nil)
+	end)
+	b:SetScript("OnHide", function(selfBtn)
 		selfBtn:UnlockHighlight()
 		selfBtn:SetScript("OnUpdate", nil)
 	end)

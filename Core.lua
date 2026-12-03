@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "4.7.1"
+NS.VERSION = "4.7.2"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -1270,6 +1270,15 @@ function NS:AddChatPoints(pts)
 		delta = pts - self.lastAutoMatchPts
 		self.lastAutoMatchPtsAt = 0
 		self.lastAutoMatchPts = 0
+		if pts == self.PTS_NORMAL_WIN or pts == self.PTS_NORMAL_LOSS
+			or pts == self.PTS_BONUS_WIN or pts == self.PTS_BONUS_LOSS then
+			local hist = db.history
+			local lastEntry = hist and hist[#hist]
+			if type(lastEntry) == "table" and math.abs(((time and time()) or 0) - (tonumber(lastEntry.time) or 0)) <= 15 then
+				lastEntry.pts = pts
+				lastEntry.bonus = (pts == self.PTS_BONUS_WIN or pts == self.PTS_BONUS_LOSS)
+			end
+		end
 	end
 
 	if delta ~= 0 then
