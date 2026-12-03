@@ -2095,7 +2095,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 			NS:AddChatPoints(pts)
 			NS:SyncCharacterPvPStats()
 			local anyUp = NS:TrySyncFromCurrencyAPI(true)
-			if not NS:TrySyncFromMajorFactionAPI(true) and NS:TrySyncFromReputationAPI(true) then
+			local mfChanged, mfActive = NS:TrySyncFromMajorFactionAPI(true)
+			if mfChanged then anyUp = true end
+			if not mfActive and NS:TrySyncFromReputationAPI(true) then
 				anyUp = true
 			end
 			if anyUp and NS.RefreshUI then NS:RefreshUI() end

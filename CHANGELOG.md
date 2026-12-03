@@ -1,5 +1,14 @@
 # Changelog
 
+## v4.8.2
+- **Split Bonus BG Reward Auto-Detection (`Core.lua`, `Scanner.lua`):**
+  - Added native recognition and automatic combining for WoW Forever's split Bonus BG chat/server payouts: base `+100` + `+50` on Bonus Win (`+150p`), and base `+25` + `+10` on Bonus Loss (`+35p`), regardless of arrival order (before or after `RecordMatch`).
+  - Added `NS:TryUpgradeRecentMatchBonus(extraPts, sourceTag)` + `lastBonusDetectedAt` guard (so the base `+100`/`+25` line right beside `+50`/`+10` does not flip Auto Bonus back to Normal) and `lastServerPtsRemaining` budget deduplication so split server updates and split chat lines never double-count total or session points.
+  - Fixed `CHAT_MSG_*` handler in `Scanner.lua` reading the second return value (`mfActive`) of `TrySyncFromMajorFactionAPI(true)`.
+- **Embed Layout/Locale Caching & Visual Bonus Polish (`EmbedPvP.lua`, `UI.lua`):**
+  - Cached PvP embed layout geometry (`lastEmbedRefW`) and active locale (`lastEmbedLocale`) in `RefreshPvPEmbed()` to skip redundant `ClearAllPoints`/`SetWidth`/`ApplyEmbedLocale` calls on steady-state ticks.
+  - Added a gold right-edge `bonusStripe` accent to the active Bonus BG in **Map Breakdown**, and gold glow dot/top accent tinting on the **Overview MODE** KPI card when Weekly Bonus mode is active.
+
 ## v4.8.1
 - **Weekly Bonus BG Detection & History Reconciliation (`Core.lua`, `Scanner.lua`, `BattlegroundTracker.lua`):**
   - Added 4-layer Weekly Bonus BG detection and point attribution: (1) direct BG chat points tracking (`lastChatMatchPts`) before or after `RecordMatch`, (2) confirmed server point delta tracking (`RecordConfirmedServerTotal` / `OnServerPointsGain` / `ReconcileRecentMatchPoints`) across MajorFaction 2800, Currency, Reputation, and PvP UI scans, (3) Blizzard Holiday BG detection (`DetectHolidayBonusBG` via `C_PvP.GetHolidayBGInfo` / `GetHolidayBGInfo` / `GetBattlegroundInfo`), and (4) persistent per-map observed bonus memory (`db.observedMapBonus`) cleared automatically at weekly reset.

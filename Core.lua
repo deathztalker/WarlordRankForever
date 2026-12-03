@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "4.8.1"
+NS.VERSION = "4.8.2"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -28,6 +28,8 @@ NS.PTS_NORMAL_WIN = 100
 NS.PTS_NORMAL_LOSS = 25
 NS.PTS_BONUS_WIN = 150
 NS.PTS_BONUS_LOSS = 35
+NS.PTS_BONUS_WIN_EXTRA = 50
+NS.PTS_BONUS_LOSS_EXTRA = 10
 NS.QUEST_PTS = 500
 NS.MAX_HISTORY = 500
 NS.MAX_QUEUE_SAMPLES = 200
@@ -83,6 +85,11 @@ NS.lastServerPtsGainUsed = true
 NS.lastChatMatchPts = 0
 NS.lastChatMatchPtsAt = 0
 NS.lastChatMatchPtsUsed = true
+NS.lastBonusDetectedAt = 0
+NS.lastServerPtsRemaining = 0
+NS.lastChatBonusExtra = 0
+NS.lastChatBonusExtraAt = 0
+NS.lastChatBonusExtraUsed = true
 
 -- Defaults persistentes por personaje
 local DEFAULTS = {
@@ -772,6 +779,10 @@ local function IsBGRewardPts(pts)
 		or pts == NS.PTS_BONUS_WIN or pts == NS.PTS_BONUS_LOSS
 end
 
+local function IsBGBonusExtraPts(pts)
+	return pts == NS.PTS_BONUS_WIN_EXTRA or pts == NS.PTS_BONUS_LOSS_EXTRA
+end
+
 local function MatchesOutcomePts(pts, isWin)
 	if isWin then
 		return pts == NS.PTS_BONUS_WIN or pts == NS.PTS_NORMAL_WIN
@@ -839,14 +850,15 @@ end
 
 function NS:AutoDetectBonusFromPoints(pts)
 	local db = self:EnsureDB()
-	if not db.autoMode then return end
+	local now = (GetTime and GetTime()) or 0
 	if pts == self.PTS_BONUS_WIN or pts == self.PTS_BONUS_LOSS then
-		if not db.bonusMode then
+		self.lastBonusDetectedAt = now
+		if db.autoMode and not db.bonusMode then
 			db.bonusMode = true
 			self:Debug("Modo Bono Semanal (150/35) detectado automáticamente: +" .. pts)
 		end
 	elseif pts == self.PTS_NORMAL_WIN or pts == self.PTS_NORMAL_LOSS then
-		if db.bonusMode then
+		if db.autoMode and db.bonusMode and (now - (self.lastBonusDetectedAt or 0)) > 8 then
 			db.bonusMode = false
 			self:Debug("Modo Normal (100/25) detectado automáticamente: +" .. pts)
 		end
@@ -878,11 +890,40 @@ function NS:ReconcileRecentMatchPoints(pts, sourceTag)
 	return false, 0
 end
 
+function NS:TryUpgradeRecentMatchBonus(extraPts, sourceTag)
+	if not IsBGBonusExtraPts(extraPts) then return false, 0 end
+	local db = self:EnsureDB()
+	local hist = db.history
+	local lastEntry = hist and hist[#hist]
+	local nowSec = (time and time()) or 0
+	if type(lastEntry) == "table" and not lastEntry.bonus
+		and math.abs(nowSec - (tonumber(lastEntry.time) or 0)) <= 25 then
+		local newPts = nil
+		if extraPts == self.PTS_BONUS_WIN_EXTRA and lastEntry.win and (tonumber(lastEntry.pts) or 0) == self.PTS_NORMAL_WIN then
+			newPts = self.PTS_BONUS_WIN
+		elseif extraPts == self.PTS_BONUS_LOSS_EXTRA and (not lastEntry.win) and (tonumber(lastEntry.pts) or 0) == self.PTS_NORMAL_LOSS then
+			newPts = self.PTS_BONUS_LOSS
+		end
+		if newPts then
+			lastEntry.pts = newPts
+			lastEntry.bonus = true
+			lastEntry.verifiedPts = true
+			self:RecordObservedMapBonus(lastEntry.map, true)
+			self:AutoDetectBonusFromPoints(newPts)
+			self:Debug(string.format("Bono dividido detectado (%s +%d): %s -> +%dp (Bono)",
+				tostring(sourceTag or "?"), extraPts, tostring(lastEntry.map or "?"), newPts))
+			return true, newPts
+		end
+	end
+	return false, 0
+end
+
 function NS:OnServerPointsGain(delta, sourceTag)
 	delta = tonumber(delta) or 0
 	if delta <= 0 then return false end
 	local now = (GetTime and GetTime()) or 0
 	if IsBGRewardPts(delta) then
+		local alreadyChat = ((now - (self.lastChatPointsAt or 0)) <= 10 and self.lastChatMatchPts == delta)
 		self:AutoDetectBonusFromPoints(delta)
 		local reconciled = self:ReconcileRecentMatchPoints(delta, sourceTag)
 		if reconciled then
@@ -891,12 +932,50 @@ function NS:OnServerPointsGain(delta, sourceTag)
 			self.lastServerPtsGain = delta
 			self.lastServerPtsGainAt = now
 			self.lastServerPtsGainUsed = true
+			self.lastServerPtsRemaining = alreadyChat and 0 or delta
 			return true
 		end
 		self.lastServerPtsGain = delta
 		self.lastServerPtsGainAt = now
 		self.lastServerPtsGainUsed = false
+		self.lastServerPtsRemaining = alreadyChat and 0 or delta
 		return false
+	elseif IsBGBonusExtraPts(delta) then
+		local upgraded, newPts = self:TryUpgradeRecentMatchBonus(delta, sourceTag)
+		if upgraded then
+			local alreadyExtraChat = ((now - (self.lastChatBonusExtraAt or 0)) <= 5 and self.lastChatBonusExtra == delta)
+			if not alreadyExtraChat then
+				self.session.pts = math.max(0, (self.session.pts or 0) + delta)
+			end
+			local prevRem = ((now - (self.lastServerPtsGainAt or 0)) <= 10) and (self.lastServerPtsRemaining or 0) or 0
+			self.lastServerPtsGain = newPts
+			self.lastServerPtsGainAt = now
+			self.lastServerPtsGainUsed = true
+			self.lastServerPtsRemaining = alreadyExtraChat and 0 or (prevRem + delta)
+			return true
+		elseif not self.lastChatMatchPtsUsed and (now - (self.lastChatMatchPtsAt or 0)) <= 8
+			and ((self.lastChatMatchPts == self.PTS_NORMAL_WIN and delta == self.PTS_BONUS_WIN_EXTRA)
+				or (self.lastChatMatchPts == self.PTS_NORMAL_LOSS and delta == self.PTS_BONUS_LOSS_EXTRA)) then
+			local combined = self.lastChatMatchPts + delta
+			self.lastChatMatchPts = combined
+			self.lastChatMatchPtsAt = now
+			self.session.pts = math.max(0, (self.session.pts or 0) + delta)
+			self.lastServerPtsGain = combined
+			self.lastServerPtsGainAt = now
+			self.lastServerPtsGainUsed = true
+			self.lastServerPtsRemaining = delta
+			self:AutoDetectBonusFromPoints(combined)
+			return true
+		elseif not self.lastServerPtsGainUsed and (now - (self.lastServerPtsGainAt or 0)) <= 8
+			and ((self.lastServerPtsGain == self.PTS_NORMAL_WIN and delta == self.PTS_BONUS_WIN_EXTRA)
+				or (self.lastServerPtsGain == self.PTS_NORMAL_LOSS and delta == self.PTS_BONUS_LOSS_EXTRA)) then
+			local combined = self.lastServerPtsGain + delta
+			self.lastServerPtsGain = combined
+			self.lastServerPtsGainAt = now
+			self.lastServerPtsRemaining = (self.lastServerPtsRemaining or 0) + delta
+			self:AutoDetectBonusFromPoints(combined)
+			return false
+		end
 	end
 	return false
 end
@@ -1410,47 +1489,86 @@ function NS:AddChatPoints(pts)
 	local db = self:EnsureDB()
 	local now = (GetTime and GetTime()) or 0
 
-	self:AutoDetectBonusFromPoints(pts)
-	self:RecordWeeklyChatReward(pts)
-
-	local isBG = IsBGRewardPts(pts)
-	local reconciled, oldPts = false, 0
-	if isBG then
-		reconciled, oldPts = self:ReconcileRecentMatchPoints(pts, "chat")
+	local coveredByServer = ((now - (self.lastServerPtsGainAt or 0)) <= 10 and (self.lastServerPtsRemaining or 0) >= pts)
+	if coveredByServer then
+		self.lastServerPtsRemaining = self.lastServerPtsRemaining - pts
 	end
 
+	self:RecordWeeklyChatReward(pts)
+
 	local delta, sessionDelta = pts, pts
-	if reconciled then
-		self.lastChatMatchPts = pts
-		self.lastChatMatchPtsAt = now
-		self.lastChatMatchPtsUsed = true
-		if (now - (self.lastAutoMatchPtsAt or 0)) <= 20 and (self.lastAutoMatchPts or 0) > 0 then
-			delta = pts - self.lastAutoMatchPts
-			self.lastAutoMatchPtsAt = 0
-			self.lastAutoMatchPts = 0
-		elseif (now - (self.lastServerPtsGainAt or 0)) <= 10 and self.lastServerPtsGain == pts then
-			delta = 0
-		else
-			delta = pts - oldPts
-		end
-		sessionDelta = 0
-	else
-		if isBG then
-			self.lastChatMatchPts = pts
+	if IsBGBonusExtraPts(pts) then
+		self.lastChatBonusExtra = pts
+		self.lastChatBonusExtraAt = now
+		self.lastChatBonusExtraUsed = true
+		local upgraded, newPts = self:TryUpgradeRecentMatchBonus(pts, "chat")
+		if upgraded then
+			self.lastChatMatchPts = newPts
 			self.lastChatMatchPtsAt = now
-			self.lastChatMatchPtsUsed = false
-		end
-		if (now - (self.lastServerPtsGainAt or 0)) <= 10 and self.lastServerPtsGain == pts then
-			delta = 0
-			sessionDelta = 0
-		elseif (now - (self.lastAutoMatchPtsAt or 0)) <= 20 and (self.lastAutoMatchPts or 0) > 0 then
-			delta = pts - self.lastAutoMatchPts
-			sessionDelta = delta
-			self.lastAutoMatchPtsAt = 0
-			self.lastAutoMatchPts = 0
+			self.lastChatMatchPtsUsed = true
+		elseif not self.lastChatMatchPtsUsed and (now - (self.lastChatMatchPtsAt or 0)) <= 8
+			and ((self.lastChatMatchPts == self.PTS_NORMAL_WIN and pts == self.PTS_BONUS_WIN_EXTRA)
+				or (self.lastChatMatchPts == self.PTS_NORMAL_LOSS and pts == self.PTS_BONUS_LOSS_EXTRA)) then
+			local combined = self.lastChatMatchPts + pts
+			self.lastChatMatchPts = combined
+			self.lastChatMatchPtsAt = now
+			self:AutoDetectBonusFromPoints(combined)
 		else
-			delta = pts
-			sessionDelta = pts
+			self.lastChatBonusExtraUsed = false
+		end
+		delta = coveredByServer and 0 or pts
+		sessionDelta = coveredByServer and 0 or pts
+	else
+		local effectivePts = pts
+		if (pts == self.PTS_NORMAL_WIN or pts == self.PTS_NORMAL_LOSS)
+			and not self.lastChatBonusExtraUsed and (now - (self.lastChatBonusExtraAt or 0)) <= 8 then
+			if (pts == self.PTS_NORMAL_WIN and self.lastChatBonusExtra == self.PTS_BONUS_WIN_EXTRA)
+				or (pts == self.PTS_NORMAL_LOSS and self.lastChatBonusExtra == self.PTS_BONUS_LOSS_EXTRA) then
+				self.lastChatBonusExtraUsed = true
+				effectivePts = pts + self.lastChatBonusExtra
+			end
+		end
+
+		self:AutoDetectBonusFromPoints(effectivePts)
+
+		local isBG = IsBGRewardPts(effectivePts)
+		local reconciled, oldPts = false, 0
+		if isBG then
+			reconciled, oldPts = self:ReconcileRecentMatchPoints(effectivePts, "chat")
+		end
+
+		if reconciled then
+			self.lastChatMatchPts = effectivePts
+			self.lastChatMatchPtsAt = now
+			self.lastChatMatchPtsUsed = true
+			if coveredByServer then
+				delta = 0
+			elseif (now - (self.lastAutoMatchPtsAt or 0)) <= 20 and (self.lastAutoMatchPts or 0) > 0 then
+				delta = effectivePts - self.lastAutoMatchPts
+				self.lastAutoMatchPtsAt = 0
+				self.lastAutoMatchPts = 0
+			else
+				delta = effectivePts - oldPts
+			end
+			sessionDelta = 0
+		else
+			if isBG then
+				self.lastChatMatchPts = effectivePts
+				self.lastChatMatchPtsAt = now
+				self.lastChatMatchPtsUsed = false
+			end
+			if coveredByServer then
+				delta = 0
+				sessionDelta = 0
+			elseif (now - (self.lastAutoMatchPtsAt or 0)) <= 20 and (self.lastAutoMatchPts or 0) > 0 then
+				delta = pts - self.lastAutoMatchPts
+				sessionDelta = delta
+				self.lastAutoMatchPtsAt = 0
+				self.lastAutoMatchPts = 0
+			else
+				delta = pts
+				sessionDelta = pts
+			end
 		end
 	end
 

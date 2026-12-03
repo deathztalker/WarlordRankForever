@@ -529,6 +529,8 @@ local function MakeKPICard(parent, xOff, yOff, w, titleText, theme, lblW)
 	val:SetText("-")
 	val:SetTextColor(0.95, 0.96, 0.98)
 
+	card.dot = dot
+	card.topLine = topLine
 	card.label = lbl
 	card.value = val
 	return card
@@ -1533,6 +1535,14 @@ local function BuildHistoryTab(parent, theme)
 		stat:SetPoint("RIGHT", -7, 0)
 		stat:SetPoint("LEFT", bar, "RIGHT", 4, 0)
 
+		local bonusStripe = row:CreateTexture(nil, "ARTWORK", nil, 2)
+		bonusStripe:SetPoint("TOPRIGHT", -1, -1)
+		bonusStripe:SetPoint("BOTTOMRIGHT", -1, 1)
+		bonusStripe:SetWidth(2)
+		SetSolidColor(bonusStripe, 1.0, 0.80, 0.22, 0.92)
+		bonusStripe:Hide()
+
+		row.bonusStripe = bonusStripe
 		row.name = name
 		row.bar = bar
 		row.stat = stat
@@ -2142,11 +2152,15 @@ RefreshHistoryTab = function(st, db)
 			row._mapName = mName
 			row._mapStat = ms
 			local mwr = (ms.total > 0) and (ms.wins * 100 / ms.total) or 0
+			local isBonusMap = (bonusMapKey ~= "" and NS.NormalizeMapKey(mName) == bonusMapKey)
 			row.name:SetText(mName)
-			if bonusMapKey ~= "" and NS.NormalizeMapKey(mName) == bonusMapKey then
+			if isBonusMap then
 				row.name:SetTextColor(1.0, 0.86, 0.34)
 			else
 				row.name:SetTextColor(0.92, 0.94, 0.98)
+			end
+			if row.bonusStripe then
+				row.bonusStripe:SetShown(isBonusMap)
 			end
 			row.bar:SetValue(mwr)
 			if mwr >= 55 then
@@ -2496,10 +2510,28 @@ function NS:RefreshUI()
 		ui.kpiRate.value:SetText(string.format("%.0f/%s · %.0f/h", st.avgPts, L.BG_SHORT, st.ptsPerHour))
 		ui.kpiRate.value:SetTextColor(0.50, 0.94, 0.78)
 		ui.kpiMode.value:SetText(string.format("%s · %.1fh/%s", db.bonusMode and L.MODE_BONUS_SHORT or L.MODE_NORMAL_SHORT, st.hoursPerDay, L.DAY_SHORT or "d"))
-		if db.bonusMode then
+		local bonusOn = db.bonusMode and true or false
+		if bonusOn then
 			ui.kpiMode.value:SetTextColor(1.0, 0.84, 0.32)
 		else
 			ui.kpiMode.value:SetTextColor(0.90, 0.94, 1.0)
+		end
+		if ui.kpiMode._bonusGlowState ~= bonusOn then
+			ui.kpiMode._bonusGlowState = bonusOn
+			if ui.kpiMode.dot then
+				if bonusOn then
+					SetSolidColor(ui.kpiMode.dot, 1.0, 0.82, 0.24, 1)
+				else
+					SetSolidColor(ui.kpiMode.dot, theme.glow[1], theme.glow[2], theme.glow[3], 0.90)
+				end
+			end
+			if ui.kpiMode.topLine then
+				if bonusOn then
+					ApplyGradient(ui.kpiMode.topLine, "HORIZONTAL", 1.0, 0.78, 0.18, 0.85, 1.0, 0.90, 0.42, 0.45)
+				else
+					ApplyGradient(ui.kpiMode.topLine, "HORIZONTAL", theme.accent[1], theme.accent[2], theme.accent[3], 0.65, 0.96, 0.80, 0.30, 0.35)
+				end
+			end
 		end
 
 		if ui.hkStripLeft then

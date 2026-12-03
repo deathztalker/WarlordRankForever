@@ -9,6 +9,8 @@ local embedHost = nil
 local embedRef = nil
 local wasEmbedShown = false
 local lastEmbedState = nil
+local lastEmbedLocale = nil
+local lastEmbedRefW = nil
 local emb = {}
 
 local GOLD_BD = { 0.68, 0.54, 0.24 }
@@ -411,6 +413,7 @@ end
 function NS:ApplyEmbedLocale()
 	if not embedRoot then return end
 	local L = self.L
+	lastEmbedLocale = self.activeLocale
 	if emb.barRank and emb.barRank.label then emb.barRank.label:SetText(L.NEXT_RANK) end
 	if emb.barCap and emb.barCap.label   then emb.barCap.label:SetText(L.WEEKLY_CAP) end
 	if emb.barR14 and emb.barR14.label   then emb.barR14.label:SetText(L.R14_GOAL) end
@@ -511,6 +514,7 @@ function NS:RefreshPvPEmbed()
 	local refW = SafeWidth(ref) or 590
 	local wideMode = (refW >= 510)
 
+	local layoutDirty = (embedRef ~= ref or lastEmbedRefW ~= refW)
 	if embedRef ~= ref then
 		embedRef = ref
 		embedRoot:ClearAllPoints()
@@ -519,13 +523,15 @@ function NS:RefreshPvPEmbed()
 	embedRoot:Show()
 
 	local leftW = math.floor(self.Clamp(wideMode and (refW * 0.58) or (refW - 28), 268, 354))
-	emb.left:ClearAllPoints()
-	emb.left:SetPoint("BOTTOMLEFT", ref, "BOTTOMLEFT", 14, 8)
-	emb.left:SetWidth(leftW)
-	if emb.lStatsBtn then emb.lStatsBtn:SetWidth(math.floor(leftW * 0.62)) end
-	emb.barRank.fixedWidth = leftW - 16
-	emb.barCap.fixedWidth = leftW - 16
-	emb.barR14.fixedWidth = leftW - 16
+	if layoutDirty then
+		emb.left:ClearAllPoints()
+		emb.left:SetPoint("BOTTOMLEFT", ref, "BOTTOMLEFT", 14, 8)
+		emb.left:SetWidth(leftW)
+		if emb.lStatsBtn then emb.lStatsBtn:SetWidth(math.floor(leftW * 0.62)) end
+		emb.barRank.fixedWidth = leftW - 16
+		emb.barCap.fixedWidth = leftW - 16
+		emb.barR14.fixedWidth = leftW - 16
+	end
 
 	emb.lCompactBtn:SetShown(not wideMode)
 	emb.lReset:SetShown(wideMode)
@@ -599,19 +605,21 @@ function NS:RefreshPvPEmbed()
 	end
 
 	if wideMode then
-		local rightW = math.floor(self.Clamp(refW * 0.315, 168, 196))
-		emb.right:ClearAllPoints()
-		emb.right:SetPoint("BOTTOMRIGHT", ref, "BOTTOMRIGHT", -14, 8)
-		emb.right:SetWidth(rightW)
-		emb.right:Show()
+		if layoutDirty then
+			local rightW = math.floor(self.Clamp(refW * 0.315, 168, 196))
+			emb.right:ClearAllPoints()
+			emb.right:SetPoint("BOTTOMRIGHT", ref, "BOTTOMRIGHT", -14, 8)
+			emb.right:SetWidth(rightW)
 
-		local innerW = rightW - 14 - 8
-		local wMode = math.floor(innerW * 0.29)
-		local wPanel = math.floor(innerW * 0.42)
-		local wSync = math.max(36, innerW - wMode - wPanel)
-		emb.modeBtn:SetWidth(wMode)
-		emb.panelBtn:SetWidth(wPanel)
-		emb.syncBtn:SetWidth(wSync)
+			local innerW = rightW - 14 - 8
+			local wMode = math.floor(innerW * 0.29)
+			local wPanel = math.floor(innerW * 0.42)
+			local wSync = math.max(36, innerW - wMode - wPanel)
+			emb.modeBtn:SetWidth(wMode)
+			emb.panelBtn:SetWidth(wPanel)
+			emb.syncBtn:SetWidth(wSync)
+		end
+		emb.right:Show()
 
 		emb.rRate:SetText(string.format("%.0f/h", st.ptsPerHour))
 		emb.rHKTotal:SetText(string.format("%s %s: %s", L.HK_SHORT, L.TOTAL_SHORT, NS.FormatNumber(st.hkLifetime)))
@@ -630,12 +638,15 @@ function NS:RefreshPvPEmbed()
 		local panelOpen = (NS.frame and NS.frame:IsShown()) and true or false
 		emb.panelBtn.text:SetText(panelOpen and L.PANEL_CLOSE or L.PANEL_OPEN)
 		emb.lCompactBtn.text:SetText(panelOpen and L.PANEL_CLOSE or L.PANEL_OPEN)
-		self:ApplyEmbedLocale()
+		if lastEmbedLocale ~= self.activeLocale then self:ApplyEmbedLocale() end
 		self:UpdatePvPEmbedStatus()
 	else
 		emb.right:Hide()
 		local panelOpen = (NS.frame and NS.frame:IsShown()) and true or false
 		emb.lCompactBtn.text:SetText(panelOpen and L.PANEL_CLOSE or L.PANEL_OPEN)
-		self:ApplyEmbedLocale()
+		if lastEmbedLocale ~= self.activeLocale then self:ApplyEmbedLocale() end
+	end
+	if layoutDirty then
+		lastEmbedRefW = refW
 	end
 end
