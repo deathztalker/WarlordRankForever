@@ -1,5 +1,13 @@
 # Changelog
 
+## v4.5.0
+- **Living UX/UI Visual Polish Overhaul (`UI.lua`, `EmbedPvP.lua`):**
+  - Added RPG gold corner bracket trims (`AddCornerAccents`) to the main dashboard, rank crest frame, projection card, Career HK summary card, and both embedded PvP cards, plus top class-to-gold trim gradients on the embedded cards.
+  - Added an ambient breathing class halo (`crestHalo`) behind the rank badge and a golden rank-up/sync flash (`crestFlash`) when leveling up a PvP rank or syncing.
+  - Upgraded all progress bars (both dashboard and embedded) with Warcraft's glowing additive casting-bar spark (`UI-CastingBar-Spark`) and an emerald/gold fill flash whenever points increase.
+  - Added subtle additive hover highlights (`AttachHoverHighlight`) across all interactive cards, KPI tiles (with colored KPI dot accents), map breakdown rows, match history rows, progress bars, and embedded buttons, plus tactile press feedback on flat buttons.
+  - Extended the live queue/BG dot breathing animations across all active states (`Confirm` fast gold, `In BG` combat crimson, `Queued` calm cyan) in both the dashboard pill and the embedded PvP card, added smooth fade-in transitions when switching tabs, and added emerald/crimson left accent stripes on match history rows (`WIN` / `LOSS`).
+
 ## v4.4.3
 - **Clear Match History Button, Match Dates & Hover Tooltips (`UI.lua`, `Core.lua`, `Locale.lua`):**
   - Added a dedicated **Clear History** button (with safe confirmation dialog) alongside **Share** and **Reset Session** in the History tab, backed by `NS:ClearHistory()` (`/wr reset`) so you can clear match history, queue samples, and PvP playtime without touching your Rank, Rank Points, HKs, or Weekly Quests.

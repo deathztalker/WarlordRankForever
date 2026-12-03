@@ -20,6 +20,8 @@ local lastOffY = nil
 local lastHostShown = nil
 local lastAnyPvPShown = false
 local lastStatusState = nil
+local lastActiveTab = nil
+local lastShownRank = nil
 local pvpToggleBtn = nil
 local minimapBtn = nil
 
@@ -139,6 +141,73 @@ local function MakeText(parent, fontObj, justifyH)
 end
 UI.MakeText = MakeText
 
+local function AddCornerAccents(frame, r, g, b, a, size)
+	if not frame then return end
+	local sz = size or 6
+	local cr, cg, cb, ca = r or 0.86, g or 0.68, b or 0.28, a or 0.85
+	local corners = frame._wrCorners
+	if not corners then
+		corners = {}
+		for i = 1, 8 do
+			corners[i] = frame:CreateTexture(nil, "OVERLAY", nil, 4)
+		end
+		corners[1]:SetPoint("TOPLEFT", 0, 0);     corners[1]:SetSize(sz, 1)
+		corners[2]:SetPoint("TOPLEFT", 0, 0);     corners[2]:SetSize(1, sz)
+		corners[3]:SetPoint("TOPRIGHT", 0, 0);    corners[3]:SetSize(sz, 1)
+		corners[4]:SetPoint("TOPRIGHT", 0, 0);    corners[4]:SetSize(1, sz)
+		corners[5]:SetPoint("BOTTOMLEFT", 0, 0);  corners[5]:SetSize(sz, 1)
+		corners[6]:SetPoint("BOTTOMLEFT", 0, 0);  corners[6]:SetSize(1, sz)
+		corners[7]:SetPoint("BOTTOMRIGHT", 0, 0); corners[7]:SetSize(sz, 1)
+		corners[8]:SetPoint("BOTTOMRIGHT", 0, 0); corners[8]:SetSize(1, sz)
+		frame._wrCorners = corners
+	end
+	for i = 1, 8 do SetSolidColor(corners[i], cr, cg, cb, ca) end
+end
+UI.AddCornerAccents = AddCornerAccents
+
+local function AttachHoverHighlight(frame, r, g, b, alpha)
+	if not frame or frame._wrHoverAttached then return end
+	frame._wrHoverAttached = true
+	local isBtn = frame.IsObjectType and frame:IsObjectType("Button")
+	local tex = frame:CreateTexture(nil, isBtn and "HIGHLIGHT" or "ARTWORK", nil, 3)
+	tex:SetPoint("TOPLEFT", 1, -1)
+	tex:SetPoint("BOTTOMRIGHT", -1, 1)
+	if tex.SetBlendMode then tex:SetBlendMode("ADD") end
+	SetSolidColor(tex, r or 1.0, g or 0.90, b or 0.55, alpha or 0.08)
+	frame._wrHoverOverlay = tex
+	if not isBtn and frame.HookScript then
+		tex:Hide()
+		frame:HookScript("OnEnter", function() if frame._wrHoverOverlay then frame._wrHoverOverlay:Show() end end)
+		frame:HookScript("OnLeave", function() if frame._wrHoverOverlay then frame._wrHoverOverlay:Hide() end end)
+	end
+end
+UI.AttachHoverHighlight = AttachHoverHighlight
+
+local function MakeFlashAnim(tex, peakAlpha, dur)
+	if not (tex and tex.CreateAnimationGroup) then return nil end
+	local ag = tex:CreateAnimationGroup()
+	local anim = ag:CreateAnimation("Alpha")
+	anim:SetFromAlpha(peakAlpha or 0.55)
+	anim:SetToAlpha(0.0)
+	anim:SetDuration(dur or 0.50)
+	anim:SetSmoothing("OUT")
+	ag:SetScript("OnFinished", function() if tex.Hide then tex:Hide() end end)
+	return ag
+end
+UI.MakeFlashAnim = MakeFlashAnim
+
+local function TriggerFlash(tex, ag)
+	if not tex then return end
+	tex:Show()
+	if ag then
+		if ag.IsPlaying and ag:IsPlaying() then ag:Stop() end
+		ag:Play()
+	else
+		tex:Hide()
+	end
+end
+UI.TriggerFlash = TriggerFlash
+
 local function MakeFlatButton(parent, w, h, label, theme, goldStyle)
 	local b = CreateFrame("Button", nil, parent)
 	b:SetSize(w, h)
@@ -152,13 +221,33 @@ local function MakeFlatButton(parent, w, h, label, theme, goldStyle)
 	local hl = b:CreateTexture(nil, "HIGHLIGHT")
 	hl:SetPoint("TOPLEFT", 1, -1)
 	hl:SetPoint("BOTTOMRIGHT", -1, 1)
+	if hl.SetBlendMode then hl:SetBlendMode("ADD") end
 	SetSolidColor(hl, ac[1], ac[2], ac[3], 0.22)
+
+	local topHl = b:CreateTexture(nil, "HIGHLIGHT")
+	topHl:SetPoint("TOPLEFT", 1, -1)
+	topHl:SetPoint("TOPRIGHT", -1, -1)
+	topHl:SetHeight(1)
+	SetSolidColor(topHl, goldStyle and 1.0 or ac[1], goldStyle and 0.90 or ac[2], goldStyle and 0.50 or ac[3], 0.65)
 
 	local fs = MakeText(b, "GameFontHighlightSmall", "CENTER")
 	fs:SetPoint("LEFT", 3, 0)
 	fs:SetPoint("RIGHT", -3, 0)
 	fs:SetText(label or "")
 	b.text = fs
+
+	if b.HookScript then
+		b:HookScript("OnMouseDown", function()
+			fs:ClearAllPoints()
+			fs:SetPoint("LEFT", 3, -1)
+			fs:SetPoint("RIGHT", -3, -1)
+		end)
+		b:HookScript("OnMouseUp", function()
+			fs:ClearAllPoints()
+			fs:SetPoint("LEFT", 3, 0)
+			fs:SetPoint("RIGHT", -3, 0)
+		end)
+	end
 	return b
 end
 UI.MakeFlatButton = MakeFlatButton
@@ -172,9 +261,17 @@ local function MakePulseAnim(target, minA, maxA, dur)
 	anim:SetToAlpha(minA or 0.35)
 	anim:SetDuration(dur or 0.65)
 	anim:SetSmoothing("IN_OUT")
+	ag._anim = anim
 	return ag
 end
 UI.MakePulseAnim = MakePulseAnim
+
+local function SetPulseSpeed(ag, dur)
+	if ag and ag._anim and dur then
+		ag._anim:SetDuration(dur)
+	end
+end
+UI.SetPulseSpeed = SetPulseSpeed
 
 local function UpdateBarSpark(widget)
 	if not widget or not widget.spark or not widget.bar then return end
@@ -233,6 +330,9 @@ local function SetBarTarget(widget, cur, maxV, instant)
 		widget.bar:SetValue(safeCur)
 		UpdateBarSpark(widget)
 	else
+		if safeCur > (widget.dispVal or 0) + 0.5 and widget.flashTex then
+			TriggerFlash(widget.flashTex, widget.flashAnim)
+		end
 		widget.animating = true
 		barLerpFrame:Show()
 	end
@@ -288,9 +388,19 @@ local function MakeProgressBar(parent, yOff, titleText, fillR, fillG, fillB, the
 	SetSolidColor(gloss, 1, 1, 1, 0.14)
 
 	local spark = bar:CreateTexture(nil, "OVERLAY")
-	spark:SetSize(2, barH)
-	SetSolidColor(spark, 1, 1, 1, 0.90)
+	spark:SetSize(compact and 12 or 16, math.floor(barH * 2.2))
+	spark:SetTexture("Interface\\CastingBar\\UI-CastingBar-Spark")
+	if spark.SetBlendMode then spark:SetBlendMode("ADD") end
+	spark:SetVertexColor(1.0, 0.96, 0.80, 0.92)
 	spark:Hide()
+
+	local flashTex = bar:CreateTexture(nil, "OVERLAY", nil, 2)
+	flashTex:SetPoint("TOPLEFT", 1, -1)
+	flashTex:SetPoint("BOTTOMRIGHT", -1, 1)
+	if flashTex.SetBlendMode then flashTex:SetBlendMode("ADD") end
+	SetSolidColor(flashTex, 1.0, 0.92, 0.55, 0.45)
+	flashTex:Hide()
+	local flashAnim = MakeFlashAnim(flashTex, 0.45, 0.55)
 
 	if showTicks then
 		local bw = (WIN_W - 24)
@@ -318,6 +428,8 @@ local function MakeProgressBar(parent, yOff, titleText, fillR, fillG, fillB, the
 	holder.value = val
 	holder.bar = bar
 	holder.spark = spark
+	holder.flashTex = flashTex
+	holder.flashAnim = flashAnim
 	holder.fixedWidth = compact and 260 or (WIN_W - 24)
 	SetBarFillGradient(holder, fillR, fillG, fillB)
 	return holder
@@ -344,10 +456,15 @@ local function MakeKPICard(parent, xOff, yOff, w, titleText, theme, lblW)
 	topLine:SetPoint("TOPLEFT", 1, -1)
 	topLine:SetPoint("TOPRIGHT", -1, -1)
 	topLine:SetHeight(1)
-	SetSolidColor(topLine, theme.accent[1], theme.accent[2], theme.accent[3], 0.45)
+	ApplyGradient(topLine, "HORIZONTAL", theme.accent[1], theme.accent[2], theme.accent[3], 0.65, 0.96, 0.80, 0.30, 0.35)
+
+	local dot = card:CreateTexture(nil, "OVERLAY")
+	dot:SetSize(4, 4)
+	dot:SetPoint("LEFT", 5, 0)
+	SetSolidColor(dot, theme.glow[1], theme.glow[2], theme.glow[3], 0.90)
 
 	local lbl = MakeText(card, "GameFontHighlightSmall", "LEFT")
-	lbl:SetPoint("LEFT", 6, 0)
+	lbl:SetPoint("LEFT", dot, "RIGHT", 4, 0)
 	lbl:SetWidth(lblW or 54)
 	lbl:SetText(titleText)
 	lbl:SetTextColor(theme.glow[1], theme.glow[2], theme.glow[3])
@@ -646,7 +763,22 @@ function NS:UpdateLiveStatusLine()
 		lastStatusState = state
 		if state == "confirm" then
 			SetBackdropBorder(ui.statusPill, 1.0, 0.84, 0.20, 1.0)
-			if ui.statusPulse then ui.statusPulse:Play() end
+			if ui.statusPulse then
+				SetPulseSpeed(ui.statusPulse, 0.42)
+				ui.statusPulse:Play()
+			end
+		elseif state == "active" then
+			SetBackdropBorder(ui.statusPill, 0.90, 0.28, 0.24, 0.78)
+			if ui.statusPulse then
+				SetPulseSpeed(ui.statusPulse, 0.75)
+				ui.statusPulse:Play()
+			end
+		elseif state == "queued" then
+			SetBackdropBorder(ui.statusPill, 0.25, 0.72, 0.95, 0.72)
+			if ui.statusPulse then
+				SetPulseSpeed(ui.statusPulse, 1.15)
+				ui.statusPulse:Play()
+			end
 		else
 			if ui.statusPulse then ui.statusPulse:Stop(); ui.statusDot:SetAlpha(1) end
 			local bd = self:GetTheme().border
@@ -923,6 +1055,7 @@ local function BuildOverviewTab(parent, theme, db)
 	ApplyCardBackdrop(statusPill, { 0.08, 0.085, 0.12, 0.94 }, { 0.04, 0.045, 0.07, 0.96 }, bd, 0.58)
 	statusPill:SetScript("OnEnter", function(p) ShowStatusTooltip(p) end)
 	statusPill:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	AttachHoverHighlight(statusPill, theme.glow[1], theme.glow[2], theme.glow[3], 0.08)
 
 	local statusDot = statusPill:CreateTexture(nil, "OVERLAY")
 	statusDot:SetSize(7, 7)
@@ -947,6 +1080,7 @@ local function BuildOverviewTab(parent, theme, db)
 		barHolder:EnableMouse(true)
 		barHolder:SetScript("OnEnter", function(bh) ShowProgressTooltip(bh, barKey) end)
 		barHolder:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+		AttachHoverHighlight(barHolder, 1.0, 0.92, 0.65, 0.06)
 	end
 
 	local weeklyCard = CreateFrame("Frame", nil, parent)
@@ -964,6 +1098,7 @@ local function BuildOverviewTab(parent, theme, db)
 		NS.Print(string.format(NS.L.WEEKLY_PRINT_FMT,
 			w.completed, w.target, w.ready, w.inProgress, w.unpicked))
 	end)
+	AttachHoverHighlight(weeklyCard, 1.0, 0.88, 0.38, 0.08)
 
 	local weeklyStripe = weeklyCard:CreateTexture(nil, "ARTWORK", nil, 2)
 	weeklyStripe:SetPoint("TOPLEFT", 1, -1)
@@ -988,6 +1123,7 @@ local function BuildOverviewTab(parent, theme, db)
 		kpiCard:EnableMouse(true)
 		kpiCard:SetScript("OnEnter", function(kc) ShowKPITooltip(kc, kpiKind) end)
 		kpiCard:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+		AttachHoverHighlight(kpiCard, theme.glow[1], theme.glow[2], theme.glow[3], 0.10)
 	end
 	kpiWR:SetScript("OnMouseUp", function()
 		db.activeTab = "history"
@@ -1021,6 +1157,7 @@ local function BuildOverviewTab(parent, theme, db)
 		db.activeTab = "history"
 		NS:RefreshUI()
 	end)
+	AttachHoverHighlight(hkStrip, 1.0, 0.86, 0.34, 0.09)
 
 	local hkStripDot = hkStrip:CreateTexture(nil, "OVERLAY")
 	hkStripDot:SetSize(6, 6)
@@ -1042,6 +1179,7 @@ local function BuildOverviewTab(parent, theme, db)
 	estBox:SetPoint("TOPRIGHT", -12, -236)
 	estBox:SetHeight(78)
 	ApplyCardBackdrop(estBox, { 0.08, 0.075, 0.115, 0.95 }, { 0.04, 0.035, 0.06, 0.98 }, bd, 0.88)
+	AddCornerAccents(estBox, 0.80, 0.64, 0.26, 0.65, 5)
 
 	local estStripe = estBox:CreateTexture(nil, "ARTWORK", nil, 2)
 	estStripe:SetPoint("TOPLEFT", 1, -1)
@@ -1138,8 +1276,10 @@ local function BuildHistoryTab(parent, theme)
 	statsCard:SetHeight(66)
 	statsCard:EnableMouse(true)
 	ApplyCardBackdrop(statsCard, { 0.085, 0.075, 0.115, 0.95 }, { 0.04, 0.04, 0.068, 0.98 }, { 0.72, 0.56, 0.24 }, 0.80)
+	AddCornerAccents(statsCard, 0.82, 0.66, 0.28, 0.75, 5)
 	statsCard:SetScript("OnEnter", function(c) ShowHKTooltip(c, "ANCHOR_RIGHT") end)
 	statsCard:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	AttachHoverHighlight(statsCard, 1.0, 0.88, 0.42, 0.07)
 
 	local colW = 162
 	ui.statHKLife = MakeStatCell(statsCard, 10,  -6,  colW, L.HK_LIFETIME, { 1.0, 0.86, 0.30 })
@@ -1161,7 +1301,9 @@ local function BuildHistoryTab(parent, theme)
 		row:SetPoint("TOPLEFT", 12, -90 - (i - 1) * 21)
 		row:SetPoint("TOPRIGHT", -12, -90 - (i - 1) * 21)
 		row:SetHeight(19)
+		row:EnableMouse(true)
 		ApplyCardBackdrop(row, { 0.075, 0.08, 0.115, 0.92 }, { 0.04, 0.045, 0.07, 0.94 }, bd, 0.55)
+		AttachHoverHighlight(row, gl[1], gl[2], gl[3], 0.08)
 
 		local name = MakeText(row, "GameFontHighlightSmall", "LEFT")
 		name:SetPoint("LEFT", 7, 0)
@@ -1176,6 +1318,11 @@ local function BuildHistoryTab(parent, theme)
 		local bBg = bar:CreateTexture(nil, "BACKGROUND")
 		bBg:SetAllPoints()
 		SetSolidColor(bBg, 0.03, 0.03, 0.05, 0.95)
+		local bGloss = bar:CreateTexture(nil, "ARTWORK", nil, 2)
+		bGloss:SetPoint("TOPLEFT", 1, -1)
+		bGloss:SetPoint("TOPRIGHT", -1, -1)
+		bGloss:SetHeight(2)
+		SetSolidColor(bGloss, 1, 1, 1, 0.14)
 
 		local stat = MakeText(row, "GameFontHighlightSmall", "RIGHT")
 		stat:SetPoint("RIGHT", -7, 0)
@@ -1204,9 +1351,16 @@ local function BuildHistoryTab(parent, theme)
 		ApplyCardBackdrop(row, { 0.07, 0.075, 0.105, 0.90 }, { 0.04, 0.04, 0.065, 0.92 }, bd, 0.45)
 		row:SetScript("OnEnter", function(r) ShowMatchTooltip(r) end)
 		row:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+		AttachHoverHighlight(row, 1.0, 0.92, 0.65, 0.09)
+
+		local stripe = row:CreateTexture(nil, "ARTWORK", nil, 2)
+		stripe:SetPoint("TOPLEFT", 1, -1)
+		stripe:SetPoint("BOTTOMLEFT", 1, 1)
+		stripe:SetWidth(3)
+		SetSolidColor(stripe, 0.22, 0.88, 0.48, 0.9)
 
 		local res = MakeText(row, "GameFontHighlightSmall", "LEFT")
-		res:SetPoint("LEFT", 7, 0)
+		res:SetPoint("LEFT", 8, 0)
 		res:SetWidth(34)
 
 		local map = MakeText(row, "GameFontHighlightSmall", "LEFT")
@@ -1218,6 +1372,7 @@ local function BuildHistoryTab(parent, theme)
 		info:SetPoint("LEFT", map, "RIGHT", 4, 0)
 		info:SetTextColor(0.80, 0.84, 0.90)
 
+		row.stripe = stripe
 		row.res = res
 		row.map = map
 		row.info = info
@@ -1536,6 +1691,13 @@ local function RefreshHistoryTab(st, db)
 		local h = idx >= 1 and history[idx] or nil
 		if row and h then
 			row._matchData = h
+			if row.stripe then
+				if h.win then
+					SetSolidColor(row.stripe, 0.22, 0.88, 0.48, 0.92)
+				else
+					SetSolidColor(row.stripe, 0.95, 0.30, 0.26, 0.92)
+				end
+			end
 			row.res:SetText(h.win and ("|cff44ee66" .. L.WIN_TAG .. "|r") or ("|cffff5555" .. L.LOSS_TAG .. "|r"))
 			row.map:SetText(h.map or L.UNKNOWN_MAP)
 			local dateStr = NS.FormatShortDate and NS.FormatShortDate(h.time) or ""
@@ -1619,9 +1781,18 @@ function NS:RefreshUI()
 		ui.collapseBtn.text:SetText("-")
 
 		local tab = db.activeTab or "overview"
+		local tabChanged = (lastActiveTab ~= nil and lastActiveTab ~= tab)
+		lastActiveTab = tab
 		ui.tabOverview:SetShown(tab == "overview")
 		ui.tabHistory:SetShown(tab == "history")
 		ui.tabSettings:SetShown(tab == "settings")
+		if tabChanged then
+			local targetTab = (tab == "overview" and ui.tabOverview) or (tab == "history" and ui.tabHistory) or ui.tabSettings
+			if targetTab and targetTab._fadeIn then
+				if targetTab._fadeIn.IsPlaying and targetTab._fadeIn:IsPlaying() then targetTab._fadeIn:Stop() end
+				targetTab._fadeIn:Play()
+			end
+		end
 
 		for k, btn in pairs(ui.tabButtons) do
 			local active = (k == tab)
@@ -1638,7 +1809,13 @@ function NS:RefreshUI()
 		end
 	end
 
-	-- Icono de rango, marca WarlordRank o faccion
+	-- Icono de rango, marca WarlordRank o faccion (destello al subir de rango)
+	local curRankNum = tonumber(db.rankNumber) or 0
+	if lastShownRank ~= nil and curRankNum > lastShownRank and ui.crestFlash then
+		TriggerFlash(ui.crestFlash, ui.crestFlashAnim)
+	end
+	lastShownRank = curRankNum
+
 	local rankIcon = self:GetRankIconPath(db.rankNumber)
 	local validRankIcon = rankIcon and (type(_G.GetFileIDFromPath) ~= "function" or _G.GetFileIDFromPath(rankIcon))
 	if validRankIcon then
@@ -2143,6 +2320,7 @@ function NS:InitUI()
 	f:EnableMouse(true)
 	f:RegisterForDrag("LeftButton")
 	ApplyCardBackdrop(f, { 0.05, 0.055, 0.085, 0.96 }, { 0.025, 0.028, 0.045, 0.98 }, bd, 0.92)
+	AddCornerAccents(f, 0.82, 0.66, 0.28, 0.85, 7)
 	if f.SetClipsChildren then f:SetClipsChildren(true) end
 
 	-- Fade-in suave al abrir
@@ -2186,11 +2364,21 @@ function NS:InitUI()
 	divider:SetHeight(1)
 	ApplyGradient(divider, "HORIZONTAL", bd[1], bd[2], bd[3], 0.95, 0.72, 0.56, 0.24, 0.95)
 
-	-- Crest circular con mascara + halo oro/clase
+	-- Crest circular con mascara + halo oro/clase animado
+	local crestHalo = f:CreateTexture(nil, "ARTWORK", nil, 1)
+	crestHalo:SetSize(48, 48)
+	crestHalo:SetTexture("Interface\\Cooldown\\star4")
+	if crestHalo.SetBlendMode then crestHalo:SetBlendMode("ADD") end
+	crestHalo:SetVertexColor(ac[1], ac[2], ac[3], 0.30)
+
 	local crestFrame = CreateFrame("Frame", nil, f)
 	crestFrame:SetSize(32, 32)
 	crestFrame:SetPoint("TOPLEFT", 9, -9)
+	crestHalo:SetPoint("CENTER", crestFrame, "CENTER", 0, 0)
+	local crestPulse = MakePulseAnim(crestHalo, 0.14, 0.36, 2.2)
+	if crestPulse then crestPulse:Play() end
 	ApplyCardBackdrop(crestFrame, { 0.04, 0.04, 0.07, 0.96 }, { 0.015, 0.015, 0.03, 0.98 }, { 0.74, 0.58, 0.24 }, 0.95)
+	AddCornerAccents(crestFrame, 1.0, 0.84, 0.34, 0.90, 4)
 
 	local crestTex = crestFrame:CreateTexture(nil, "ARTWORK")
 	crestTex:SetPoint("TOPLEFT", 2, -2)
@@ -2202,6 +2390,13 @@ function NS:InitUI()
 		mask:SetAllPoints(crestTex)
 		crestTex:AddMaskTexture(mask)
 	end
+
+	local crestFlash = crestFrame:CreateTexture(nil, "OVERLAY", nil, 5)
+	crestFlash:SetAllPoints()
+	if crestFlash.SetBlendMode then crestFlash:SetBlendMode("ADD") end
+	SetSolidColor(crestFlash, 1.0, 0.88, 0.35, 0.65)
+	crestFlash:Hide()
+	local crestFlashAnim = MakeFlashAnim(crestFlash, 0.65, 0.65)
 
 	local factionDot = crestFrame:CreateTexture(nil, "OVERLAY")
 	factionDot:SetSize(7, 7)
@@ -2245,6 +2440,7 @@ function NS:InitUI()
 	local scanBtn = MakeFlatButton(f, 18, 18, "S", theme, true)
 	scanBtn:SetPoint("RIGHT", dockBtn, "LEFT", -3, 0)
 	scanBtn:SetScript("OnClick", function()
+		if ui.crestFlash then TriggerFlash(ui.crestFlash, ui.crestFlashAnim) end
 		if NS.SyncCharacterPvPStats then NS:SyncCharacterPvPStats() end
 		if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
 		if NS.ScanPvPUI then
@@ -2338,11 +2534,25 @@ function NS:InitUI()
 	tabSettings:SetPoint("TOPLEFT", 0, -32)
 	tabSettings:SetPoint("BOTTOMRIGHT", 0, 0)
 
+	for _, tp in ipairs({ tabOverview, tabHistory, tabSettings }) do
+		if tp.CreateAnimationGroup then
+			local ag = tp:CreateAnimationGroup()
+			local a = ag:CreateAnimation("Alpha")
+			a:SetFromAlpha(0.38)
+			a:SetToAlpha(1.0)
+			a:SetDuration(0.13)
+			a:SetSmoothing("OUT")
+			tp._fadeIn = ag
+		end
+	end
+
 	BuildOverviewTab(tabOverview, theme, db)
 	BuildHistoryTab(tabHistory, theme)
 	BuildSettingsTab(tabSettings, theme, db)
 
 	ui.crestTex = crestTex
+	ui.crestFlash = crestFlash
+	ui.crestFlashAnim = crestFlashAnim
 	ui.autoBadge = autoBadge
 	ui.hkBadge = hkBadge
 	ui.collapseBtn = collapseBtn

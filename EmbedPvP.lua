@@ -8,6 +8,7 @@ local embedRoot = nil
 local embedHost = nil
 local embedRef = nil
 local wasEmbedShown = false
+local lastEmbedState = nil
 local emb = {}
 
 local GOLD_BD = { 0.68, 0.54, 0.24 }
@@ -109,6 +110,12 @@ local function EnsureEmbedWidgets(host, ref)
 		left:SetHeight(104)
 		left:EnableMouse(true)
 		UI.ApplyCardBackdrop(left, LEATHER_TOP, LEATHER_BOT, GOLD_BD, 0.78)
+		if UI.AddCornerAccents then UI.AddCornerAccents(left, 0.88, 0.70, 0.30, 0.85, 6) end
+		local leftTopTrim = left:CreateTexture(nil, "ARTWORK", nil, 2)
+		leftTopTrim:SetPoint("TOPLEFT", 1, -1)
+		leftTopTrim:SetPoint("TOPRIGHT", -1, -1)
+		leftTopTrim:SetHeight(2)
+		UI.ApplyGradient(leftTopTrim, "HORIZONTAL", ac[1], ac[2], ac[3], 0.85, 0.96, 0.78, 0.28, 0.85)
 
 		local lDot = left:CreateTexture(nil, "OVERLAY")
 		lDot:SetSize(6, 6)
@@ -143,16 +150,19 @@ local function EnsureEmbedWidgets(host, ref)
 		barRank:EnableMouse(true)
 		barRank:SetScript("OnEnter", function(bh) if UI.ShowProgressTooltip then UI.ShowProgressTooltip(bh, "rank") end end)
 		barRank:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+		if UI.AttachHoverHighlight then UI.AttachHoverHighlight(barRank, 1.0, 0.92, 0.65, 0.06) end
 
 		local barCap = UI.MakeProgressBar(left, -37, L.WEEKLY_CAP, ac[1], ac[2], ac[3], theme, false, true)
 		barCap:EnableMouse(true)
 		barCap:SetScript("OnEnter", function(bh) if UI.ShowProgressTooltip then UI.ShowProgressTooltip(bh, "cap") end end)
 		barCap:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+		if UI.AttachHoverHighlight then UI.AttachHoverHighlight(barCap, 1.0, 0.92, 0.65, 0.06) end
 
 		local barR14 = UI.MakeProgressBar(left, -58, L.R14_GOAL, fc[1], fc[2], fc[3], theme, false, true)
 		barR14:EnableMouse(true)
 		barR14:SetScript("OnEnter", function(bh) if UI.ShowProgressTooltip then UI.ShowProgressTooltip(bh, "r14") end end)
 		barR14:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+		if UI.AttachHoverHighlight then UI.AttachHoverHighlight(barR14, 1.0, 0.92, 0.65, 0.06) end
 
 		local lStats = UI.MakeText(left, "GameFontHighlightSmall", "LEFT")
 		lStats:SetPoint("BOTTOMLEFT", 8, 15)
@@ -171,6 +181,7 @@ local function EnsureEmbedWidgets(host, ref)
 			if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
 			if NS.RefreshUI then NS:RefreshUI() end
 		end)
+		if UI.AttachHoverHighlight then UI.AttachHoverHighlight(wBtn, 1.0, 0.88, 0.38, 0.14) end
 
 		local lHKBtn = CreateFrame("Button", nil, left)
 		lHKBtn:SetPoint("BOTTOMLEFT", 8, 3)
@@ -179,6 +190,7 @@ local function EnsureEmbedWidgets(host, ref)
 		lHKBtn:SetScript("OnEnter", function(b) if UI.ShowHKTooltip then UI.ShowHKTooltip(b, "ANCHOR_TOP") end end)
 		lHKBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 		lHKBtn:SetScript("OnClick", OpenHistoryTab)
+		if UI.AttachHoverHighlight then UI.AttachHoverHighlight(lHKBtn, 1.0, 0.86, 0.34, 0.12) end
 
 		local lMeta = UI.MakeText(lHKBtn, "GameFontHighlightSmall", "RIGHT")
 		lMeta:SetPoint("RIGHT", 0, 0)
@@ -195,11 +207,18 @@ local function EnsureEmbedWidgets(host, ref)
 		right:SetHeight(104)
 		right:EnableMouse(true)
 		UI.ApplyCardBackdrop(right, LEATHER_TOP, LEATHER_BOT, GOLD_BD, 0.78)
+		if UI.AddCornerAccents then UI.AddCornerAccents(right, 0.88, 0.70, 0.30, 0.85, 6) end
+		local rightTopTrim = right:CreateTexture(nil, "ARTWORK", nil, 2)
+		rightTopTrim:SetPoint("TOPLEFT", 1, -1)
+		rightTopTrim:SetPoint("TOPRIGHT", -1, -1)
+		rightTopTrim:SetHeight(2)
+		UI.ApplyGradient(rightTopTrim, "HORIZONTAL", 0.96, 0.78, 0.28, 0.85, ac[1], ac[2], ac[3], 0.85)
 
 		local rDot = right:CreateTexture(nil, "OVERLAY")
 		rDot:SetSize(6, 6)
 		rDot:SetPoint("TOPLEFT", 8, -7)
 		UI.SetSolidColor(rDot, 0.42, 0.45, 0.50, 1)
+		local rDotPulse = UI.MakePulseAnim and UI.MakePulseAnim(rDot, 0.25, 1.0, 0.85) or nil
 
 		local rStatus = UI.MakeText(right, "GameFontHighlightSmall", "LEFT")
 		rStatus:SetPoint("LEFT", rDot, "RIGHT", 5, 0)
@@ -222,6 +241,7 @@ local function EnsureEmbedWidgets(host, ref)
 		rHKBtn:SetScript("OnEnter", function(b) if UI.ShowHKTooltip then UI.ShowHKTooltip(b, "ANCHOR_TOP") end end)
 		rHKBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 		rHKBtn:SetScript("OnClick", OpenHistoryTab)
+		if UI.AttachHoverHighlight then UI.AttachHoverHighlight(rHKBtn, 1.0, 0.86, 0.34, 0.12) end
 
 		local rHKToday = UI.MakeText(rHKBtn, "GameFontHighlightSmall", "RIGHT")
 		rHKToday:SetPoint("RIGHT", 0, 0)
@@ -317,6 +337,7 @@ local function EnsureEmbedWidgets(host, ref)
 		emb.lMeta = lMeta
 		emb.right = right
 		emb.rDot = rDot
+		emb.rDotPulse = rDotPulse
 		emb.rStatus = rStatus
 		emb.rSession = rSession
 		emb.rRate = rRate
@@ -380,6 +401,25 @@ function NS:UpdatePvPEmbedStatus()
 		UI.SetSolidColor(emb.rDot, 0.42, 0.45, 0.50, 1)
 		emb.rStatus:SetTextColor(0.68, 0.70, 0.75)
 		emb.rStatus:SetText(L.IDLE_STATUS)
+	end
+
+	if lastEmbedState ~= state then
+		lastEmbedState = state
+		if emb.rDotPulse then
+			if state == "confirm" then
+				if UI.SetPulseSpeed then UI.SetPulseSpeed(emb.rDotPulse, 0.42) end
+				emb.rDotPulse:Play()
+			elseif state == "active" then
+				if UI.SetPulseSpeed then UI.SetPulseSpeed(emb.rDotPulse, 0.75) end
+				emb.rDotPulse:Play()
+			elseif state == "queued" then
+				if UI.SetPulseSpeed then UI.SetPulseSpeed(emb.rDotPulse, 1.15) end
+				emb.rDotPulse:Play()
+			else
+				emb.rDotPulse:Stop()
+				emb.rDot:SetAlpha(1)
+			end
+		end
 	end
 
 	local ses = self.session or { wins = 0, losses = 0, pts = 0 }
