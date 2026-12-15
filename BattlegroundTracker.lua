@@ -160,6 +160,7 @@ local function FinishActiveMatch(qState, winner, now)
 	end
 	local entry = NS:RecordMatch(mapName, isWin, queueSec, matchSec)
 	local db = NS:EnsureDB()
+	if NS.SanitizeWeeklyCap then NS:SanitizeWeeklyCap(db, "match") end
 	local L = NS.L
 	local resWord = isWin and ("|cff44ee66" .. L.VICTORY .. "|r") or ("|cffff6655" .. L.DEFEAT .. "|r")
 	NS.Print(string.format(L.MATCH_PRINT_FMT,

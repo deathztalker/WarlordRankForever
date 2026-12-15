@@ -974,6 +974,7 @@ function NS:OnQueuePop(mapName)
 	if ui.statusPill then
 		SetBackdropBorder(ui.statusPill, 1.0, 0.86, 0.22, 1.0)
 	end
+	if self.PlayAlertSound then self:PlayAlertSound("pop") end
 	self:Debug("Pop BG: " .. tostring(mapName or "?"))
 	if self.UpdateLiveStatusLine then self:UpdateLiveStatusLine() end
 	if self.UpdateMinimapBadge then self:UpdateMinimapBadge() end
@@ -1721,10 +1722,21 @@ local function BuildHistoryTab(parent, theme)
 	AttachHoverHighlight(matchCountBtn, 1.0, 0.84, 0.28, 0.14)
 	matchCountBtn:SetScript("OnEnter", function(btn)
 		if not GameTooltip or (not historyMapFilter and historyOutcomeFilter == "all") then return end
+		local Lc = NS.L
+		local outLbl = (historyOutcomeFilter == "win" and Lc.VICTORY)
+			or (historyOutcomeFilter == "loss" and Lc.DEFEAT)
+			or (historyOutcomeFilter == "bonus" and Lc.MODE_BONUS)
+			or nil
+		local tipTitle = historyMapFilter
+		if tipTitle and outLbl then
+			tipTitle = tipTitle .. " · " .. outLbl
+		elseif not tipTitle then
+			tipTitle = outLbl or Lc.FILTER_ACTIVE_TAG
+		end
 		GameTooltip:SetOwner(btn, "ANCHOR_RIGHT")
 		GameTooltip:ClearLines()
-		GameTooltip:AddLine(tostring(historyMapFilter or NS.L.FILTER_ACTIVE_TAG), 1.0, 0.84, 0.28)
-		GameTooltip:AddLine(NS.L.TT_MAP_FILTER_HINT, 0.55, 0.82, 1.0, true)
+		GameTooltip:AddLine(tostring(tipTitle), 1.0, 0.84, 0.28)
+		GameTooltip:AddLine(Lc.TT_MAP_FILTER_HINT, 0.55, 0.82, 1.0, true)
 		GameTooltip:Show()
 	end)
 	matchCountBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -1749,6 +1761,18 @@ local function BuildHistoryTab(parent, theme)
 
 	ui.filterBtns = { all = fAll, win = fWin, loss = fLoss, bonus = fBonus }
 	for fk, fbtn in pairs(ui.filterBtns) do
+		fbtn:SetScript("OnEnter", function(btn)
+			if not GameTooltip then return end
+			local Lc = NS.L
+			local fLbl = (fk == "win" and Lc.VICTORY)
+				or (fk == "loss" and Lc.DEFEAT)
+				or (fk == "bonus" and Lc.MODE_BONUS)
+				or Lc.HIST_FILTER_ALL
+			GameTooltip:SetOwner(btn, "ANCHOR_TOP")
+			GameTooltip:SetText(Lc.FILTER_ACTIVE_TAG .. ": " .. fLbl)
+			GameTooltip:Show()
+		end)
+		fbtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 		fbtn:SetScript("OnClick", function()
 			if historyOutcomeFilter == fk and fk ~= "all" then
 				historyOutcomeFilter = "all"
@@ -1890,6 +1914,7 @@ local function BuildHistoryTab(parent, theme)
 		local ch = nil
 		if _G.IsShiftKeyDown and _G.IsShiftKeyDown() then
 			if _G.IsInInstance and _G.IsInInstance() then ch = "bg"
+			elseif _G.IsInRaid and _G.IsInRaid() then ch = "raid"
 			elseif _G.IsInGroup and _G.IsInGroup() then ch = "party" end
 		end
 		NS:ShareSummary(ch)
@@ -2022,7 +2047,7 @@ local function BuildSettingsTab(parent, theme, db)
 	end)
 	wireSimpleTooltip(minimapBtnOpt, function(Lc) return Lc.MINIMAP_LABEL end, function(Lc) return Lc.TT_SET_MINIMAP_DESC end)
 
-	local langBtn = MakeFlatButton(parent, WIN_W - 24, 21, L.LANG_LABEL .. ": Auto", theme, true)
+	local langBtn = MakeFlatButton(parent, 224, 21, L.LANG_LABEL .. ": Auto", theme, true)
 	langBtn:SetPoint("TOPLEFT", 12, -51)
 	langBtn.text:SetTextColor(1.0, 0.88, 0.42)
 	langBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -2060,6 +2085,15 @@ local function BuildSettingsTab(parent, theme, db)
 		GameTooltip:Show()
 	end)
 	langBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+
+	local soundBtn = MakeFlatButton(parent, 124, 21, L.ALERTS_LABEL .. ": ON", theme)
+	soundBtn:SetPoint("TOPRIGHT", -12, -51)
+	soundBtn:SetScript("OnClick", function()
+		db.soundAlerts = not (db.soundAlerts ~= false)
+		NS:RefreshUI()
+		NS.Print(db.soundAlerts and NS.L.ALERTS_ON or NS.L.ALERTS_OFF)
+	end)
+	wireSimpleTooltip(soundBtn, function(Lc) return Lc.ALERTS_LABEL end, function(Lc) return Lc.TT_SET_ALERTS_DESC end)
 
 	local panel = CreateFrame("Frame", nil, parent)
 	panel:SetPoint("TOPLEFT", 12, -76)
@@ -2331,6 +2365,7 @@ local function BuildSettingsTab(parent, theme, db)
 	ui.embedBtn = embedBtn
 	ui.minimapBtnOpt = minimapBtnOpt
 	ui.langBtn = langBtn
+	ui.soundBtn = soundBtn
 	ui.questLbl = questLbl
 	ui.qAutoBtn = qAutoBtn
 	ui.questVal = questVal
@@ -2377,9 +2412,6 @@ RefreshHistoryTab = function(st, db)
 	end
 
 	local hasMatches = (st.totalMatches or 0) > 0
-	if ui.historyEmpty then
-		ui.historyEmpty:SetShown(not hasMatches)
-	end
 
 	for k in pairs(mapSortKeys) do mapSortKeys[k] = nil end
 	local nMaps = 0
@@ -2505,6 +2537,15 @@ RefreshHistoryTab = function(st, db)
 		else
 			ui.matchCount:SetText("")
 		end
+	end
+	if not hasMatches and ui.historyEmpty then
+		ui.historyEmpty:SetText(L.NO_HISTORY)
+		ui.historyEmpty:Show()
+	elseif nFilt == 0 and ui.historyEmpty then
+		ui.historyEmpty:SetText(L.NO_FILTER_MATCHES)
+		ui.historyEmpty:Show()
+	elseif ui.historyEmpty then
+		ui.historyEmpty:Hide()
 	end
 	for i = 1, 5 do
 		local row = ui.matchRows[i]
@@ -2820,6 +2861,7 @@ function NS:RefreshUI()
 			shortTitle = string.gsub(shortTitle, "[Ww]eek ", "wk. ")
 			shortTitle = string.gsub(shortTitle, "[Ww]oche ", "Wo. ")
 			shortTitle = string.gsub(shortTitle, "[Ss]emaine ", "sem. ")
+			shortTitle = string.gsub(shortTitle, "[Ss]ettimana ", "sett. ")
 			local label = q and (q.progress and (shortTitle .. " (" .. q.progress .. ")") or shortTitle) or L.WEEKLY_DEFAULT_TITLE
 			SetSolidColor(ui.weeklyStripe, theme.accent[1], theme.accent[2], theme.accent[3], 1)
 			ui.weeklyText:SetTextColor(theme.glow[1], theme.glow[2], theme.glow[3])
@@ -2926,6 +2968,10 @@ function NS:RefreshUI()
 			local dispLang = NS.GetLanguageDisplayName and NS:GetLanguageDisplayName(db.language) or tostring(db.language or "auto")
 			ui.langBtn.text:SetText(L.LANG_LABEL .. ": " .. dispLang)
 		end
+		if ui.soundBtn then
+			local sndOn = (db.soundAlerts ~= false)
+			ui.soundBtn.text:SetText(L.ALERTS_LABEL .. ": " .. (sndOn and "|cff44ee66ON|r" or "|cffff6655OFF|r"))
+		end
 
 		ui.qAutoBtn.text:SetText(db.autoQuests and L.QUESTS_AUTO or L.QUESTS_MAN)
 		ui.qAutoBtn.text:SetTextColor(db.autoQuests and 0.35 or 0.45, db.autoQuests and 0.90 or 0.82, db.autoQuests and 0.55 or 1.0)
@@ -2957,16 +3003,128 @@ function NS:RefreshUI()
 	if self.RefreshPvPEmbed then self:RefreshPvPEmbed(st) end
 end
 
-function NS:TriggerRankCelebration()
-	if self.frame and self.frame:IsShown() and ui.crestFlash then
-		TriggerFlash(ui.crestFlash, ui.crestFlashAnim)
+local toastFrame = nil
+
+local function ShowMilestoneToast(titleText, subText, iconPath, r, g, b)
+	local db = NS:EnsureDB()
+	if db.soundAlerts == false or not _G.UIParent then return end
+	if not toastFrame then
+		local tf = CreateFrame("Frame", "WarlordRankToast", _G.UIParent)
+		tf:SetSize(304, 54)
+		tf:SetPoint("TOP", _G.UIParent, "TOP", 0, -135)
+		tf:SetFrameStrata("DIALOG")
+		tf:EnableMouse(false)
+		ApplyCardBackdrop(tf, { 0.06, 0.055, 0.09, 0.96 }, { 0.025, 0.025, 0.045, 0.98 }, { 0.88, 0.70, 0.28 }, 0.96)
+		AddCornerAccents(tf, 1.0, 0.86, 0.34, 0.95, 6)
+
+		local trim = tf:CreateTexture(nil, "ARTWORK", nil, 2)
+		trim:SetPoint("TOPLEFT", 1, -1)
+		trim:SetPoint("TOPRIGHT", -1, -1)
+		trim:SetHeight(2)
+		tf.trim = trim
+
+		local iconBg = CreateFrame("Frame", nil, tf)
+		iconBg:SetSize(36, 36)
+		iconBg:SetPoint("LEFT", 10, 0)
+		ApplyCardBackdrop(iconBg, { 0.03, 0.03, 0.05, 0.96 }, { 0.02, 0.02, 0.03, 0.98 }, { 0.88, 0.70, 0.28 }, 0.95)
+		local ico = iconBg:CreateTexture(nil, "ARTWORK")
+		ico:SetPoint("TOPLEFT", 2, -2)
+		ico:SetPoint("BOTTOMRIGHT", -2, 2)
+		ico:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+		tf.icon = ico
+
+		local ttl = MakeText(tf, "GameFontNormal", "LEFT")
+		ttl:SetPoint("TOPLEFT", iconBg, "TOPRIGHT", 10, -3)
+		ttl:SetPoint("TOPRIGHT", -10, -11)
+		tf.title = ttl
+
+		local sub = MakeText(tf, "GameFontHighlightSmall", "LEFT")
+		sub:SetPoint("TOPLEFT", ttl, "BOTTOMLEFT", 0, -3)
+		sub:SetPoint("TOPRIGHT", -10, -28)
+		sub:SetTextColor(0.88, 0.92, 0.96)
+		tf.sub = sub
+
+		if tf.CreateAnimationGroup then
+			local ag = tf:CreateAnimationGroup()
+			local aIn = ag:CreateAnimation("Alpha")
+			aIn:SetFromAlpha(0)
+			aIn:SetToAlpha(1)
+			aIn:SetDuration(0.25)
+			aIn:SetOrder(1)
+			local aOut = ag:CreateAnimation("Alpha")
+			aOut:SetFromAlpha(1)
+			aOut:SetToAlpha(0)
+			aOut:SetStartDelay(4.0)
+			aOut:SetDuration(0.65)
+			aOut:SetOrder(2)
+			ag:SetScript("OnFinished", function() tf:Hide() end)
+			tf.anim = ag
+		end
+		tf:Hide()
+		toastFrame = tf
+	end
+
+	local cr, cg, cb = r or 1.0, g or 0.84, b or 0.28
+	SetBackdropBorder(toastFrame, cr, cg, cb, 0.96)
+	ApplyGradient(toastFrame.trim, "HORIZONTAL", cr, cg, cb, 0.95, 1.0, 0.92, 0.45, 0.95)
+	toastFrame.title:SetText(titleText or "")
+	toastFrame.title:SetTextColor(cr, cg, cb)
+	toastFrame.sub:SetText(subText or "")
+	local theme = NS:GetTheme()
+	toastFrame.icon:SetTexture(iconPath or NS.BRAND_ICON or theme.crestFallback)
+	if not toastFrame.icon:GetTexture() then
+		toastFrame.icon:SetTexture(NS.BRAND_ICON or theme.crestFallback)
+	end
+
+	if toastFrame.anim then
+		if toastFrame.anim.IsPlaying and toastFrame.anim:IsPlaying() then
+			toastFrame.anim:Stop()
+		end
+		toastFrame:SetAlpha(1)
+		toastFrame:Show()
+		toastFrame.anim:Play()
+	else
+		toastFrame:SetAlpha(1)
+		toastFrame:Show()
+		if _G.C_Timer and type(_G.C_Timer.After) == "function" then
+			_G.C_Timer.After(4.5, function()
+				if toastFrame then toastFrame:Hide() end
+			end)
+		end
 	end
 end
 
-function NS:TriggerCapCelebration()
+function NS:TriggerRankCelebration(rankNum, rankName)
+	if self.frame and self.frame:IsShown() and ui.crestFlash then
+		TriggerFlash(ui.crestFlash, ui.crestFlashAnim)
+	end
+	local db = self:EnsureDB()
+	local L = self.L
+	local rNum = tonumber(rankNum) or tonumber(db.rankNumber) or 0
+	local rName = (type(rankName) == "string" and rankName ~= "" and rankName) or tostring(db.rankName or "")
+	local rIcon = (rNum > 0 and self.GetRankIconPath) and self:GetRankIconPath(rNum) or nil
+	ShowMilestoneToast(
+		NS.DISPLAY_NAME or "WarlordRank Forever",
+		string.format(L.MILESTONE_RANK_UP_FMT, rNum, rName),
+		rIcon,
+		1.0, 0.84, 0.28
+	)
+end
+
+function NS:TriggerCapCelebration(tot, cap)
 	if self.frame and self.frame:IsShown() and ui.barCap and ui.barCap.flashTex then
 		TriggerFlash(ui.barCap.flashTex, ui.barCap.flashAnim)
 	end
+	local db = self:EnsureDB()
+	local L = self.L
+	local tVal = tonumber(tot) or tonumber(db.totalPoints) or 0
+	local cVal = tonumber(cap) or tonumber(db.weeklyCap) or 8400
+	ShowMilestoneToast(
+		L.CAPPED_LABEL or L.WEEKLY_CAP,
+		string.format(L.MILESTONE_CAP_FMT, NS.FormatNumber(tVal), NS.FormatNumber(cVal)),
+		NS.BRAND_ICON,
+		0.32, 0.92, 0.56
+	)
 end
 
 local function ShowRankRoadmapTooltip(anchorFrame, anchorDir)

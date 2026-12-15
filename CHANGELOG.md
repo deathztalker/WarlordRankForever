@@ -1,5 +1,16 @@
 # Changelog
 
+## v5.1.0
+- **Capped-BG Safety, Rank 14 Max Status & Raid-Aware Sharing (`Core.lua`, `BattlegroundTracker.lua`, `UI.lua`):**
+  - Prevented speculative Battleground match credits from pushing `db.totalPoints` above a verified `weeklyCap` (clamping auto-credit cleanly to remaining cap headroom) and ensured `SanitizeWeeklyCap` runs before printing match results in `FinishActiveMatch`.
+  - Displayed clean `R14 <Title> (MAX)` formatting in `ShareSummary` and `/wr status` at Rank 14 instead of `0/0`, and routed `Shift+Click` Share & `/wr share party` to `RAID` automatically when in a raid group.
+- **Floating Milestone Toast Banner & Sound Alerts (`UI.lua`, `Core.lua`, `EmbedPvP.lua`, `Locale.lua`):**
+  - Added a sleek, non-interactive **Milestone Toast Banner (`WarlordRankToast`)** with class/gold/emerald framing and fade animations on live **Rank Up!** and **Weekly Cap Reached!**, plus subtle audio alerts on Rank Up, Weekly Cap, and BG Queue Pop (`PlayAlertSound`).
+  - Added a **Weekly Cap flash celebration** inside the Blizzard PvP embed (`TriggerEmbedCapCelebration`) and a new **Alerts ON/OFF** toggle button in Settings (plus `/wr sound`).
+- **History Filter Polish (`UI.lua`, `Locale.lua`):**
+  - Added localized hover tooltips to all History outcome filter pills (`All`, `W`, `L`, `B+`), combined map+outcome tooltips on the clear chip, a dedicated `NO_FILTER_MATCHES` empty-filter message, and Italian weekly quest title shortening (`Settimana -> sett.`).
+  - Expanded all 10 official WoW languages cleanly (`273/273` key parity).
+
 ## v5.0.0
 - **Ironclad Weekly Cap Validation & Auto-Heal (`Core.lua`, `Scanner.lua`):**
   - Fixed a high-rank bug (observed at Rank 9+) where single-rank bar totals (such as `2,100` rank points) or fallback UI scans could overwrite `db.weeklyCap`, displaying impossible caps like `12,150 / 2,100`.

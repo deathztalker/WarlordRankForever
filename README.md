@@ -4,7 +4,7 @@
 
 # WarlordRank Forever
 
-![Version](https://img.shields.io/badge/version-5.0.0-cc2222)
+![Version](https://img.shields.io/badge/version-5.1.0-cc2222)
 ![Interface](https://img.shields.io/badge/WoW_Forever-16001%20%7C%2030300-f2b705)
 ![Languages](https://img.shields.io/badge/languages-10-2ea44f)
 ![License](https://img.shields.io/badge/license-MIT-blue)
@@ -21,9 +21,9 @@
   - **Left card:** Clickable header title revealing the **14-Rank Progression Roadmap** (with seasonal cap divider line), **Season Week (`W#/10`)** + reset countdown, live animated progress bars with glow sparks and golden pending-quest bonus projection for **Next Rank**, **Weekly Cap**, and **Rank 14 Goal**, weekly quest status, interactive WR/Queue/BG summary, and **Lifetime / Today / Weekly HKs** + **Highest Rank**.
   - **Right card:** Live BG/Queue timer dot with interactive hover telemetry, current session (`W-L`, `+pts` or persistent Today record after `/reload`), points/hour pace, Lifetime/Today/Yesterday/Weekly HK breakdown, weekly cap increase (`+1800/wk`), and quick buttons (`Norm/Bonus` with Right-click auto-restore, `Panel >`, `Sync`).
 - **Modern 3-Tab Dashboard (`/wr`):**
-  1. **Overview:** Interactive **14-Rank Progression Roadmap** on the rank emblem (with seasonal cap ceiling line and **Rank-Up!** & **Weekly Cap Reached!** chat + flash celebrations), live queue/BG pill with persistent daily/weekly BG summaries & pop pulse alert, `Next Rank` / `Weekly Cap` / `Rank 14` Lerp bars with golden quest-bonus overlay, Season Week & max-rank ceiling tooltips, & pace-to-cap check, automatic weekly quest point detection (`500p`, `750p`, `1000p+`), interactive 2x2 KPI grid, Career HK bar, and clickable ETA projections (`BGs`, `Hours`, `Days`).
-  2. **History & Career:** Full career HK summary (`Lifetime`, `Today`, `Yesterday`, `This Week`, `Last Week`, `Highest Rank`, `Total BGs`, `PvP Playtime`) with accurate daily/weekly rollovers, scrollable & **clickable Map Breakdown** (tracks active Bonus BG, bonus match count, and filters Recent Matches), instant **outcome filter pills** (`All` / `W` / `L` / `B+`) + one-click `[x] Filter` clear chip, scrollable **Recent Matches** (Right-click to toggle Normal `100/25` vs. Bonus `150/35`, `Shift+Right-click` individual deletion, full **Clear History**), plus chat summary sharing.
-  3. **Settings:** Automatic Weekly Bonus BG & split-payout (`+100/+50` win, `+25/+10` loss) detection alongside Normal (`100/25`) vs. Bonus (`150/35`) (with Right-click Auto restore), independent per-metric `Auto` / `Man` overrides (Winrate, Queue, Match, Hours/day) with `0.5m` / `0.5h` steps, mouse-wheel & `Shift+Click` fast adjust, clickable manual quest points (`500/750/1000`), clickable **Live Simulation Preview**, In-PvP Embed toggle, Minimap Icon toggle, and live mouse-wheel **10-Language switcher**.
+  1. **Overview:** Interactive **14-Rank Progression Roadmap** on the rank emblem (with seasonal cap ceiling line, floating **Milestone Toast Banners** + subtle audio cues, and **Rank-Up!** & **Weekly Cap Reached!** chat + flash celebrations), live queue/BG pill with persistent daily/weekly BG summaries & pop alert, `Next Rank` / `Weekly Cap` / `Rank 14` Lerp bars with golden quest-bonus overlay, Season Week & max-rank ceiling tooltips, & pace-to-cap check, automatic weekly quest point detection (`500p`, `750p`, `1000p+`), interactive 2x2 KPI grid, Career HK bar, and clickable ETA projections (`BGs`, `Hours`, `Days`).
+  2. **History & Career:** Full career HK summary (`Lifetime`, `Today`, `Yesterday`, `This Week`, `Last Week`, `Highest Rank`, `Total BGs`, `PvP Playtime`) with accurate daily/weekly rollovers, scrollable & **clickable Map Breakdown** (tracks active Bonus BG, bonus match count, and filters Recent Matches), instant **outcome filter pills** (`All` / `W` / `L` / `B+`) + one-click `[x] Filter` clear chip, scrollable **Recent Matches** (Right-click to toggle Normal `100/25` vs. Bonus `150/35`, `Shift+Right-click` individual deletion, full **Clear History**), plus raid/BG-aware chat summary sharing.
+  3. **Settings:** Automatic Weekly Bonus BG & split-payout (`+100/+50` win, `+25/+10` loss) detection alongside Normal (`100/25`) vs. Bonus (`150/35`) (with Right-click Auto restore), independent per-metric `Auto` / `Man` overrides (Winrate, Queue, Match, Hours/day) with `0.5m` / `0.5h` steps, mouse-wheel & `Shift+Click` fast adjust, clickable manual quest points (`500/750/1000`), clickable **Live Simulation Preview**, In-PvP Embed toggle, Minimap Icon toggle, **Milestone & Queue-Pop Alerts toggle**, and live mouse-wheel **10-Language switcher**.
 - **10-Language Support (Live Switch + Multilingual Auto-Sync):**
   - **English** (`enUS`/`enGB`), **Español** (`esES`/`esMX`), **Português** (`ptBR`), **Deutsch** (`deDE`), **Français** (`frFR`), **Italiano** (`itIT`), **Русский** (`ruRU`), **한국어** (`koKR`), **简体中文** (`zhCN`), and **繁體中文** (`zhTW`).
   - Automatically follows your game client locale (`Auto`) or switches instantly without `/reload`.
@@ -43,6 +43,7 @@
 | `/wr lang <auto\|en\|es\|pt\|de\|fr\|it\|ru\|ko\|zh\|tw>` | Switch UI language live (10 languages) |
 | `/wr embed` | Toggle native in-PvP frame integration |
 | `/wr minimap` | Show / hide the minimap button |
+| `/wr sound` | Toggle Milestone toast banners & queue-pop sound alerts |
 | `/wr dock` / `/wr float` | Dock alongside PvP window or switch to movable floating mode |
 | `/wr share [bg\|party\|raid\|guild]` | Share PvP summary in chat |
 | `/wr status` | Print current rank, R14 %, HKs, and reset countdown |

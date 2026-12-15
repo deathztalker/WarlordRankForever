@@ -542,6 +542,12 @@ function NS:IsEmbedShown()
 	return embedRoot ~= nil and embedRoot:IsShown() == true
 end
 
+function NS:TriggerEmbedCapCelebration()
+	if embedRoot and embedRoot:IsShown() and emb.barCap and emb.barCap.flashTex and NS.UI and NS.UI.TriggerFlash then
+		NS.UI.TriggerFlash(emb.barCap.flashTex, emb.barCap.flashAnim)
+	end
+end
+
 function NS:CheckEmbedLayout()
 	local db = self:EnsureDB()
 	if db.embedPvP == false then return end

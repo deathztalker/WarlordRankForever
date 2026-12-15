@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "5.0.0"
+NS.VERSION = "5.1.0"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -277,6 +277,7 @@ local DEFAULTS = {
 	queueSamples = {},
 	docked = true,
 	embedPvP = true,
+	soundAlerts = true,
 	shown = true,
 	collapsed = false,
 	activeTab = "overview",
@@ -1638,6 +1639,23 @@ function NS:AdvanceRankPoints(delta)
 	end
 end
 
+function NS:PlayAlertSound(kind)
+	local db = self:EnsureDB()
+	if db.soundAlerts == false or type(_G.PlaySound) ~= "function" then return end
+	local sk = _G.SOUNDKIT
+	local sid
+	if kind == "rank" then
+		sid = (sk and (sk.UI_PVP_HONOR_PRESTIGE_OPEN_WINDOW or sk.ACHIEVEMENT_MENU_OPEN)) or 8959
+	elseif kind == "cap" then
+		sid = (sk and (sk.ACHIEVEMENT_MENU_OPEN or sk.IG_QUEST_LIST_COMPLETE)) or 12891
+	else
+		sid = (sk and (sk.READY_CHECK or sk.PVP_THROUGH_QUEUE)) or 8960
+	end
+	if sid then
+		pcall(_G.PlaySound, sid, "Master")
+	end
+end
+
 function NS:InitMilestoneBaseline()
 	local db = self:EnsureDB()
 	self.baselineRank = math.max(0, tonumber(db.rankNumber) or 0)
@@ -1651,15 +1669,17 @@ function NS:CheckMilestones()
 	if not self.milestonesArmed then return end
 	local db = self:EnsureDB()
 	local L = self.L or {}
+	if self.SanitizeWeeklyCap then self:SanitizeWeeklyCap(db, "milestone") end
 	local curRank = math.max(0, tonumber(db.rankNumber) or 0)
 	if self.baselineRank ~= nil and curRank > self.baselineRank then
 		self.baselineRank = curRank
-		local rName = (type(db.rankName) == "string" and db.rankName ~= "" and db.rankName)
-			or (self.GetLocalizedRankTitle and self:GetLocalizedRankTitle(curRank)) or ""
+		local rName = (self.GetLocalizedRankTitle and self:GetLocalizedRankTitle(curRank))
+			or (type(db.rankName) == "string" and db.rankName ~= "" and db.rankName) or ""
 		if L.MILESTONE_RANK_UP_FMT then
 			NS.Print("|cffffd100" .. string.format(L.MILESTONE_RANK_UP_FMT, curRank, rName) .. "|r")
 		end
-		if self.TriggerRankCelebration then self:TriggerRankCelebration() end
+		self:PlayAlertSound("rank")
+		if self.TriggerRankCelebration then self:TriggerRankCelebration(curRank, rName) end
 	end
 
 	local tot = tonumber(db.totalPoints) or 0
@@ -1669,7 +1689,9 @@ function NS:CheckMilestones()
 		if L.MILESTONE_CAP_FMT then
 			NS.Print("|cff44ee66" .. string.format(L.MILESTONE_CAP_FMT, NS.FormatNumber(tot), NS.FormatNumber(cap)) .. "|r")
 		end
-		if self.TriggerCapCelebration then self:TriggerCapCelebration() end
+		self:PlayAlertSound("cap")
+		if self.TriggerCapCelebration then self:TriggerCapCelebration(tot, cap) end
+		if self.TriggerEmbedCapCelebration then self:TriggerEmbedCapCelebration() end
 	end
 end
 
@@ -1845,10 +1867,20 @@ function NS:RecordMatch(mapName, isWin, queueSec, matchSec, customTime)
 	end
 
 	if not alreadyCreditedTotal then
-		db.totalPoints = math.max(0, (db.totalPoints or 0) + pts)
-		self:AdvanceRankPoints(pts)
-		self.lastAutoMatchPtsAt = now
-		self.lastAutoMatchPts = pts
+		local prevTot = math.max(0, tonumber(db.totalPoints) or 0)
+		local curCap = tonumber(db.weeklyCap) or 0
+		local r14 = math.max(self.R14_TARGET or 24750, tonumber(db.r14Target) or 24750)
+		local addPts = pts
+		if curCap >= 2700 and prevTot <= curCap then
+			addPts = math.min(pts, math.max(0, math.min(r14, curCap) - prevTot))
+		end
+		if addPts > 0 then
+			db.totalPoints = prevTot + addPts
+			self:AdvanceRankPoints(addPts)
+			self.lastAutoMatchPtsAt = now
+			self.lastAutoMatchPts = addPts
+			if self.CheckMilestones then self:CheckMilestones() end
+		end
 	end
 	if not alreadyCreditedSession then
 		self.session.pts = (self.session.pts or 0) + pts
@@ -2149,12 +2181,22 @@ function NS:ShareSummary(channel)
 	local db = self:EnsureDB()
 	local L = self.L
 	local st = self:ComputeStats()
-	local rankTag = (db.rankNumber or 0) > 0 and string.format("R%d %s (%d/%d)", db.rankNumber, db.rankName or "", st.rankCur, st.rankMax) or "PvP"
+	local rankTag
+	if (db.rankNumber or 0) >= 14 or st.isR14 then
+		rankTag = string.format("R14 %s (MAX)", db.rankName or "")
+	elseif (db.rankNumber or 0) > 0 then
+		rankTag = string.format("R%d %s (%d/%d)", db.rankNumber, db.rankName or "", st.rankCur, st.rankMax)
+	else
+		rankTag = "PvP"
+	end
 	local msg = string.format(L.SHARE_FMT or "[WarlordRank] %s | Total: %d/%d | R14: %.1f%% (%d BGs) | WR: %.0f%% | HK: %s (%d)",
 		rankTag, st.totalPts, st.weeklyCap, self.Clamp(st.totalPts * 100 / st.r14Target, 0, 100), st.r14.bgs, st.wrPct, NS.FormatNumber(st.hkLifetime), st.hkToday)
 	local ch = string.lower(tostring(channel or ""))
 	if type(SendChatMessage) == "function" and (ch == "bg" or ch == "party" or ch == "raid" or ch == "guild" or ch == "say") then
 		local targetCh = (ch == "bg" and "INSTANCE_CHAT") or string.upper(ch)
+		if ch == "party" and _G.IsInRaid and _G.IsInRaid() then
+			targetCh = "RAID"
+		end
 		pcall(SendChatMessage, msg, targetCh)
 	else
 		self.Print(msg)
@@ -2270,11 +2312,22 @@ SlashCmdList["WARLORDRANK"] = function(msg)
 		if NS.RefreshPvPEmbed then NS:RefreshPvPEmbed() end
 		if NS.RefreshUI then NS:RefreshUI() end
 		NS.Print(db.embedPvP and L.EMBED_ON or L.EMBED_OFF)
+	elseif cmd == "sound" or cmd == "alerts" or cmd == "alertas" then
+		db.soundAlerts = not (db.soundAlerts ~= false)
+		if NS.RefreshUI then NS:RefreshUI() end
+		NS.Print(db.soundAlerts and L.ALERTS_ON or L.ALERTS_OFF)
 	elseif cmd == "status" then
 		if NS.SyncCharacterPvPStats then NS:SyncCharacterPvPStats() end
 		local st = NS:ComputeStats()
 		local w = st.weekly
-		local rankStr = (db.rankNumber or 0) > 0 and string.format("R%d %s (%d/%d)", db.rankNumber, db.rankName or "", st.rankCur, st.rankMax) or L.NO_RANK_TAG
+		local rankStr
+		if (db.rankNumber or 0) >= 14 or st.isR14 then
+			rankStr = string.format("R14 %s (MAX)", db.rankName or "")
+		elseif (db.rankNumber or 0) > 0 then
+			rankStr = string.format("R%d %s (%d/%d)", db.rankNumber, db.rankName or "", st.rankCur, st.rankMax)
+		else
+			rankStr = L.NO_RANK_TAG
+		end
 		local syncAge = (db.lastScanAt or 0) > 0 and string.format("%ds", math.max(0, ((time and time()) or 0) - db.lastScanAt)) or L.NEVER_TAG
 		NS.Print(string.format(L.STATUS_LINE1_FMT, rankStr, st.totalPts, st.weeklyCap, st.totalPts * 100 / st.r14Target, NS.FormatNumber(st.hkLifetime), st.hkToday, NS.FormatResetCountdown(w.secUntilReset)))
 		NS.Print(string.format(L.STATUS_LINE2_FMT, st.wrPct, st.totalMatches, st.queueMin, st.matchMin, st.ptsPerHour, w.completed, w.target, st.effectiveQuests, syncAge))
