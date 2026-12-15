@@ -1549,6 +1549,13 @@ local function BuildOverviewTab(parent, theme, db)
 	local estRank = MakeEstimateRow(estBox, -6,  L.EST_RANK)
 	local estCap  = MakeEstimateRow(estBox, -23, L.EST_CAP)
 	local estR14  = MakeEstimateRow(estBox, -40, L.EST_R14)
+	for _, divY in ipairs({ -22, -39, -55 }) do
+		local div = estBox:CreateTexture(nil, "ARTWORK", nil, 1)
+		div:SetPoint("TOPLEFT", 10, divY)
+		div:SetPoint("TOPRIGHT", -8, divY)
+		div:SetHeight(1)
+		SetSolidColor(div, 1, 1, 1, 0.055)
+	end
 	for estKind, estRow in pairs({ rank = estRank, cap = estCap, r14 = estR14 }) do
 		estRow:EnableMouse(true)
 		AttachHoverHighlight(estRow, 1.0, 0.90, 0.50, 0.08)
@@ -1574,6 +1581,7 @@ local function BuildOverviewTab(parent, theme, db)
 	ui.barRank = barRank
 	ui.barCap = barCap
 	ui.barR14 = barR14
+	ui.weeklyCard = weeklyCard
 	ui.weeklyStripe = weeklyStripe
 	ui.weeklyPulse = MakePulseAnim(weeklyStripe, 0.30, 1.0, 0.70)
 	ui.weeklyText = weeklyText
@@ -2279,13 +2287,20 @@ local function BuildSettingsTab(parent, theme, db)
 			showQuestTip()
 		end
 	end
+	local function seedManualQuestsIfAuto()
+		if db.autoQuests then
+			local stCur = NS:ComputeStats()
+			db.pendingQuests = NS.Clamp(stCur.effectiveQuests or 0, 0, 10)
+			db.autoQuests = false
+		end
+	end
 
 	local questSubBtn = CreateFrame("Button", nil, questRow)
 	questSubBtn:SetPoint("RIGHT", 0, 0)
 	questSubBtn:SetSize(56, 18)
 	AttachHoverHighlight(questSubBtn, theme.glow[1], theme.glow[2], theme.glow[3], 0.14)
 	questSubBtn:SetScript("OnClick", function()
-		db.autoQuests = false
+		seedManualQuestsIfAuto()
 		local curQ = tonumber(db.manualQuestPts) or NS.QUEST_PTS
 		if curQ == 500 then
 			db.manualQuestPts = 750
@@ -2309,7 +2324,7 @@ local function BuildSettingsTab(parent, theme, db)
 	local qPlus = MakeFlatButton(questRow, 20, 18, "+", theme)
 	qPlus:SetPoint("RIGHT", questSubBtn, "LEFT", -3, 0)
 	qPlus:SetScript("OnClick", function()
-		db.autoQuests = false
+		seedManualQuestsIfAuto()
 		db.pendingQuests = NS.Clamp((db.pendingQuests or 0) + 1, 0, 10)
 		NS:RefreshUI()
 		refreshQuestTipIfOwned()
@@ -2323,7 +2338,7 @@ local function BuildSettingsTab(parent, theme, db)
 	local qMinus = MakeFlatButton(questRow, 20, 18, "-", theme)
 	qMinus:SetPoint("RIGHT", questVal, "LEFT", -2, 0)
 	qMinus:SetScript("OnClick", function()
-		db.autoQuests = false
+		seedManualQuestsIfAuto()
 		db.pendingQuests = NS.Clamp((db.pendingQuests or 0) - 1, 0, 10)
 		NS:RefreshUI()
 		refreshQuestTipIfOwned()
@@ -2332,11 +2347,16 @@ local function BuildSettingsTab(parent, theme, db)
 	local qAutoBtn = MakeFlatButton(questRow, 38, 18, L.QUESTS_AUTO, theme)
 	qAutoBtn:SetPoint("RIGHT", qMinus, "LEFT", -4, 0)
 	qAutoBtn:SetScript("OnClick", function()
-		db.autoQuests = not db.autoQuests
-		if db.autoQuests and NS.ScanWeeklyPvPQuests then
-			NS:ScanWeeklyPvPQuests()
-		else
+		if db.autoQuests then
+			seedManualQuestsIfAuto()
 			NS:RefreshUI()
+		else
+			db.autoQuests = true
+			if NS.ScanWeeklyPvPQuests then
+				NS:ScanWeeklyPvPQuests()
+			else
+				NS:RefreshUI()
+			end
 		end
 		refreshQuestTipIfOwned()
 	end)
@@ -2348,7 +2368,7 @@ local function BuildSettingsTab(parent, theme, db)
 	questLbl:SetTextColor(0.92, 0.85, 0.70)
 
 	questRow:SetScript("OnMouseWheel", function(_, delta)
-		db.autoQuests = false
+		seedManualQuestsIfAuto()
 		db.pendingQuests = NS.Clamp((db.pendingQuests or 0) + (delta > 0 and 1 or -1), 0, 10)
 		NS:RefreshUI()
 		refreshQuestTipIfOwned()
@@ -2667,11 +2687,11 @@ RefreshHistoryTab = function(st, db)
 			end
 			row.bar:SetValue(mwr)
 			if mwr >= 55 then
-				row.bar:SetStatusBarColor(0.24, 0.84, 0.48, 1)
+				SetBarFillGradient(row, 0.24, 0.84, 0.48)
 			elseif mwr >= 45 then
-				row.bar:SetStatusBarColor(0.95, 0.78, 0.24, 1)
+				SetBarFillGradient(row, 0.95, 0.78, 0.24)
 			else
-				row.bar:SetStatusBarColor(0.92, 0.34, 0.28, 1)
+				SetBarFillGradient(row, 0.92, 0.34, 0.28)
 			end
 			row.stat:SetText(string.format("%d%s-%d%s (%.0f%%) · %s", ms.wins, L.W_SHORT, ms.losses, L.L_SHORT, mwr, NS.FormatMMSS(ms.avgMatchSec)))
 			row:Show()
@@ -3043,6 +3063,7 @@ function NS:RefreshUI()
 
 		-- Semanales
 		local pShort = L.PTS_SHORT or "p"
+		local weeklyBorderState = "progress"
 		local wantWeeklyPulse = (db.autoQuests and w.ready > 0) and true or false
 		if ui.weeklyPulse then
 			local playing = ui.weeklyPulse.IsPlaying and ui.weeklyPulse:IsPlaying()
@@ -3054,12 +3075,14 @@ function NS:RefreshUI()
 			end
 		end
 		if not db.autoQuests then
+			weeklyBorderState = "manual"
 			SetSolidColor(ui.weeklyStripe, 0.35, 0.75, 1.0, 1)
 			ui.weeklyText:SetTextColor(0.55, 0.85, 1.0)
 			ui.weeklyText:SetText(string.format(L.WEEKLY_MANUAL_FMT, st.effectiveQuests))
 			ui.weeklyBadge:SetText((st.questBonus or 0) > 0 and string.format("-%s%s", NS.FormatNumber(st.questBonus), pShort) or ("0" .. pShort))
 			ui.weeklyBadge:SetTextColor(0.45, 0.90, 0.55)
 		elseif w.ready > 0 then
+			weeklyBorderState = "ready"
 			local readyQuest = nil
 			for i = 1, #(w.activeList or {}) do
 				if w.activeList[i] and w.activeList[i].ready then
@@ -3074,6 +3097,7 @@ function NS:RefreshUI()
 			ui.weeklyBadge:SetText(string.format("OK %d/%d", w.completed, w.target))
 			ui.weeklyBadge:SetTextColor(1.0, 0.88, 0.28)
 		elseif w.unpicked > 0 then
+			weeklyBorderState = "unpicked"
 			SetSolidColor(ui.weeklyStripe, 1.0, 0.58, 0.12, 1)
 			ui.weeklyText:SetTextColor(1.0, 0.68, 0.24)
 			if w.unpicked == 1 then
@@ -3085,6 +3109,7 @@ function NS:RefreshUI()
 			ui.weeklyBadge:SetText(string.format("%d/%d", w.completed, w.target))
 			ui.weeklyBadge:SetTextColor(1.0, 0.68, 0.24)
 		elseif w.inProgress > 0 then
+			weeklyBorderState = "progress"
 			local q = nil
 			for i = 1, #(w.activeList or {}) do
 				if w.activeList[i] and not w.activeList[i].ready then
@@ -3107,11 +3132,26 @@ function NS:RefreshUI()
 			ui.weeklyBadge:SetText(string.format("-%s%s", NS.FormatNumber(w.totalPendingPts or 0), pShort))
 			ui.weeklyBadge:SetTextColor(0.85, 0.90, 0.96)
 		else
+			weeklyBorderState = "done"
 			SetSolidColor(ui.weeklyStripe, 0.22, 0.84, 0.45, 1)
 			ui.weeklyText:SetTextColor(0.38, 0.92, 0.56)
 			ui.weeklyText:SetText(string.format(L.WEEKLY_DONE_FMT, w.completed, w.target))
 			ui.weeklyBadge:SetText(NS.FormatResetCountdown(w.secUntilReset))
 			ui.weeklyBadge:SetTextColor(0.65, 0.72, 0.80)
+		end
+		if ui.weeklyCard and ui._weeklyBorderState ~= weeklyBorderState then
+			ui._weeklyBorderState = weeklyBorderState
+			if weeklyBorderState == "ready" then
+				SetBackdropBorder(ui.weeklyCard, 1.0, 0.84, 0.24, 0.90)
+			elseif weeklyBorderState == "unpicked" then
+				SetBackdropBorder(ui.weeklyCard, 1.0, 0.58, 0.16, 0.85)
+			elseif weeklyBorderState == "done" then
+				SetBackdropBorder(ui.weeklyCard, 0.26, 0.86, 0.50, 0.72)
+			elseif weeklyBorderState == "manual" then
+				SetBackdropBorder(ui.weeklyCard, 0.35, 0.75, 1.0, 0.72)
+			else
+				SetBackdropBorder(ui.weeklyCard, theme.border[1], theme.border[2], theme.border[3], 0.72)
+			end
 		end
 
 		-- Grid KPI 2x2 con colores semanticos, Tira HK Totales y Proyeccion

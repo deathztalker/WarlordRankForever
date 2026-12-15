@@ -1,5 +1,14 @@
 # Changelog
 
+## v5.6.0
+- **Deep Data Validation & Auto-Mode Reliability (`Core.lua`, `UI.lua`):**
+  - Extended `NS:ValidateDB` to sanitize inner entries of `db.history`, `db.queueSamples`, `db.dailyPlaySec`, and `db.observedMapBonus` (removing non-finite/`NaN`/`inf` or corrupt entries, enforcing bounds, and trimming oversized logs cleanly without recursion).
+  - Fixed Settings' Quests stepper (`qPlus`, `qMinus`, `qAutoBtn`, `questSubBtn`, and mouse-wheel) so switching from `Auto` to `Manual` seeds `db.pendingQuests` from the live detected quest count instead of jumping to a stale manual value.
+  - Extended same-week `observedMapBonus` persistence from 48h to 96h to cover full 4-day Friday–Monday Call-to-Arms bonus weekends cleanly, and updated `NS:RestoreAutoMode()` to refresh holiday/observed bonus BG detection and reset stale manual bonus toggles automatically.
+- **Overview & History Visual Polish (`UI.lua`):**
+  - Added semantic cached border highlighting on Overview's Weekly Quests card (`ui.weeklyCard` / `_weeklyBorderState`: gold when ready to turn in, warm amber when unpicked, emerald when completed, cyan in manual mode).
+  - Added subtle `1px` hairline row dividers inside Overview's ETA projection card (`estBox`) and upgraded History **Map Breakdown** winrate bars to use metallic horizontal gradients via `SetBarFillGradient`.
+
 ## v5.5.1
 - **Hotfix — Login `EnsureDB`/`ValidateDB` Stack Overflow (`Core.lua`):**
   - Fixed an infinite recursion on addon initialization where `NS:EnsureDB()` called `self:ValidateDB(self.db)` before setting `dbInitialized = true` while `NS:ValidateDB` invoked `self:GetExpectedRankMax()` (which called `self:EnsureDB()`). `ValidateDB` now reads `db.rankMaxByRank` / `RANK_TABLE` directly without re-entering `EnsureDB()`, and `EnsureDB()` sets `dbInitialized = true` before invoking `ValidateDB()`.

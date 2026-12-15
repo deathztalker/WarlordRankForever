@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "5.5.1"
+NS.VERSION = "5.6.0"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -871,6 +871,76 @@ function NS:ValidateDB(db)
 	if type(db.observedMapBonus) ~= "table" then db.observedMapBonus = {} end
 	if type(db.rankMaxByRank) ~= "table" then db.rankMaxByRank = {} end
 
+	local cleanSamples = {}
+	local maxSamples = self.MAX_QUEUE_SAMPLES or 200
+	for i = 1, #db.queueSamples do
+		local v = FiniteNum(db.queueSamples[i], nil)
+		if v and v >= 5 and v <= 7200 then
+			table.insert(cleanSamples, math.floor(v + 0.5))
+		end
+	end
+	if #cleanSamples > maxSamples then
+		local trimmedSamples = {}
+		for i = #cleanSamples - maxSamples + 1, #cleanSamples do
+			table.insert(trimmedSamples, cleanSamples[i])
+		end
+		db.queueSamples = trimmedSamples
+	else
+		db.queueSamples = cleanSamples
+	end
+
+	local badPlayKeys = {}
+	for k, v in pairs(db.dailyPlaySec) do
+		local n = (type(k) == "string") and FiniteNum(v, nil) or nil
+		if n and n > 0 then
+			db.dailyPlaySec[k] = math.min(86400, math.floor(n + 0.5))
+		else
+			table.insert(badPlayKeys, k)
+		end
+	end
+	for i = 1, #badPlayKeys do
+		db.dailyPlaySec[badPlayKeys[i]] = nil
+	end
+
+	local cleanHist = {}
+	local maxHist = self.MAX_HISTORY or 500
+	for i = 1, #db.history do
+		local h = db.history[i]
+		if type(h) == "table" then
+			h.win = h.win and true or false
+			h.bonus = h.bonus and true or false
+			h.pts = math.floor(self.Clamp(FiniteNum(h.pts, h.win and self.PTS_NORMAL_WIN or self.PTS_NORMAL_LOSS), 0, 5000) + 0.5)
+			h.queueSec = math.floor(self.Clamp(FiniteNum(h.queueSec, 0), 0, 14400) + 0.5)
+			h.matchSec = math.floor(self.Clamp(FiniteNum(h.matchSec, 0), 0, 14400) + 0.5)
+			h.time = math.max(0, math.floor(FiniteNum(h.time, 0) + 0.5))
+			if type(h.map) ~= "string" then h.map = "" end
+			table.insert(cleanHist, h)
+		end
+	end
+	if #cleanHist > maxHist then
+		local trimmedHist = {}
+		for i = #cleanHist - maxHist + 1, #cleanHist do
+			table.insert(trimmedHist, cleanHist[i])
+		end
+		db.history = trimmedHist
+	else
+		db.history = cleanHist
+	end
+
+	local badBonusKeys = {}
+	for k, rec in pairs(db.observedMapBonus) do
+		if type(k) == "string" and type(rec) == "table" then
+			rec.bonus = rec.bonus and true or false
+			rec.at = math.max(0, math.floor(FiniteNum(rec.at, 0) + 0.5))
+			rec.weekKey = math.max(0, math.floor(FiniteNum(rec.weekKey, 0) + 0.5))
+		else
+			table.insert(badBonusKeys, k)
+		end
+	end
+	for i = 1, #badBonusKeys do
+		db.observedMapBonus[badBonusKeys[i]] = nil
+	end
+
 	self:SanitizeWeeklyCap(db, "validate")
 end
 
@@ -1073,7 +1143,7 @@ function NS:IsMapBonusBG(mapName)
 		end
 	end
 	local rec = db.observedMapBonus and db.observedMapBonus[key]
-	if type(rec) == "table" and (rec.weekKey or 0) == (db.weekKey or 0) and (nowSec - (rec.at or 0)) <= 172800 then
+	if type(rec) == "table" and (rec.weekKey or 0) == (db.weekKey or 0) and (nowSec - (rec.at or 0)) <= 345600 then
 		return rec.bonus and true or false
 	end
 	return nil
@@ -1087,7 +1157,7 @@ function NS:GetActiveBonusBGName()
 	end
 	local bestName, bestAt = nil, 0
 	for _, rec in pairs(db.observedMapBonus or {}) do
-		if type(rec) == "table" and rec.bonus == true and (rec.weekKey or 0) == (db.weekKey or 0) and (nowSec - (rec.at or 0)) <= 172800 then
+		if type(rec) == "table" and rec.bonus == true and (rec.weekKey or 0) == (db.weekKey or 0) and (nowSec - (rec.at or 0)) <= 345600 then
 			if (rec.at or 0) >= bestAt and type(rec.name) == "string" and rec.name ~= "" then
 				bestAt = rec.at or 0
 				bestName = rec.name
@@ -2050,6 +2120,8 @@ function NS:RestoreAutoMode()
 	db.autoMode = true
 	db.autoQuests = true
 	db.autoHours = true
+	if self.DetectHolidayBonusBG then self:DetectHolidayBonusBG() end
+	db.bonusMode = (self:GetActiveBonusBGName() ~= nil)
 	if self.SyncCharacterPvPStats then self:SyncCharacterPvPStats(true) end
 	if self.ScanWeeklyPvPQuests then self:ScanWeeklyPvPQuests(true) end
 	if self.RefreshUI then self:RefreshUI() end
