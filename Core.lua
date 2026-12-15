@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "4.9.3"
+NS.VERSION = "5.0.0"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -20,6 +20,7 @@ local cachedWeekly = nil
 local cachedWeeklyKey = nil
 local weeklyDirty = true
 local dayKeyPruned = nil
+local todaySummaryCache = { wins = 0, losses = 0, pts = 0 }
 
 -- Reglas de negocio WoW Forever (tabla exacta de 14 rangos sumando 24,750 pts)
 NS.R14_TARGET = 24750
@@ -51,6 +52,132 @@ NS.RANK_TABLE = {
 	{ rank = 14, req = 3000, cum = 24750, week = 10 },
 }
 NS.SEASON_CAPS = { 2700, 5250, 6750, 8400, 10200, 12150, 16600, 19100, 21750, 24750 }
+NS.SEASON_CAP_BY_INC = {
+	[2550] = 5250,
+	[1500] = 6750,
+	[1650] = 8400,
+	[1800] = 10200,
+	[1950] = 12150,
+	[4450] = 16600,
+	[2500] = 19100,
+	[2650] = 21750,
+	[3000] = 24750,
+}
+local SINGLE_RANK_REQ = {}
+for _, rRow in ipairs(NS.RANK_TABLE) do
+	SINGLE_RANK_REQ[rRow.req] = true
+end
+
+function NS:GetSeasonWeekForCap(capVal)
+	capVal = tonumber(capVal) or 0
+	local caps = self.SEASON_CAPS or {}
+	local wkIdx, prevCap, nextCap = 1, 0, nil
+	for i = 1, #caps do
+		if caps[i] >= capVal then
+			wkIdx = i
+			prevCap = (i > 1) and caps[i - 1] or 0
+			nextCap = caps[i + 1]
+			break
+		end
+		if i == #caps then
+			wkIdx = #caps
+			prevCap = (#caps > 1) and caps[#caps - 1] or 0
+			nextCap = nil
+		end
+	end
+	local weekInc = (wkIdx > 1) and (caps[wkIdx] - caps[wkIdx - 1]) or (caps[1] or 2700)
+	local maxRank, cum = 0, 0
+	for i = 1, #(self.RANK_TABLE or {}) do
+		cum = cum + (self.RANK_TABLE[i].req or 0)
+		if cum <= capVal then
+			maxRank = i
+		else
+			break
+		end
+	end
+	return wkIdx, prevCap, nextCap, weekInc, maxRank
+end
+
+function NS:GetSeasonCapFromIncrease(inc)
+	inc = tonumber(inc) or 0
+	return self.SEASON_CAP_BY_INC and self.SEASON_CAP_BY_INC[inc] or nil
+end
+
+function NS:IsValidWeeklyCapCandidate(capVal, totalPts, rankMax)
+	capVal = tonumber(capVal)
+	if not capVal or capVal <= 0 then return false end
+	capVal = math.floor(capVal + 0.5)
+	local r14 = math.max(self.R14_TARGET or 24750, (self.db and tonumber(self.db.r14Target)) or 24750)
+	local maxAllowed = math.max(30000, r14)
+	if capVal < 2700 or capVal > maxAllowed then return false end
+	if capVal < math.max(0, tonumber(totalPts) or 0) then return false end
+	if SINGLE_RANK_REQ[capVal] then return false end
+	local rMax = tonumber(rankMax) or 0
+	if rMax > 0 and capVal == rMax and capVal ~= 2700 then return false end
+	return true
+end
+
+function NS:SanitizeWeeklyCap(db, sourceTag)
+	db = db or self.db
+	if type(db) ~= "table" then return false, 0, 0 end
+	local tot = math.max(0, tonumber(db.totalPoints) or 0)
+	local curCap = tonumber(db.weeklyCap) or 0
+	local rMax = tonumber(db.rankMax) or 0
+	local inc = tonumber(db.weeklyCapIncrease) or 0
+	local r14 = math.max(self.R14_TARGET or 24750, tonumber(db.r14Target) or 24750)
+	local incCap = self:GetSeasonCapFromIncrease(inc)
+	local capInvalid = not self:IsValidWeeklyCapCandidate(curCap, tot, rMax)
+	local behindInc = (incCap and incCap >= tot and curCap < incCap) and true or false
+	if capInvalid or behindInc then
+		local bestCap = nil
+		if incCap and incCap >= tot and incCap <= math.max(30000, r14) then
+			bestCap = incCap
+		else
+			local needMin = math.max(2700, tot)
+			for i = 1, #(self.SEASON_CAPS or {}) do
+				if self.SEASON_CAPS[i] >= needMin then
+					bestCap = self.SEASON_CAPS[i]
+					break
+				end
+			end
+			if not bestCap then
+				bestCap = math.max(2700, math.min(math.max(30000, r14), tot))
+			end
+		end
+		if bestCap and bestCap ~= curCap then
+			local oldCap = curCap
+			db.weeklyCap = bestCap
+			self:Debug(string.format("Cap auto-validado (%s): %d -> %d (Total %d, Inc %d)",
+				tostring(sourceTag or "?"), oldCap, bestCap, tot, inc))
+			return true, oldCap, bestCap
+		end
+	end
+	if inc <= 0 and curCap >= 5250 then
+		local wkIdx, _, _, wkInc = self:GetSeasonWeekForCap(curCap)
+		if self.SEASON_CAPS and self.SEASON_CAPS[wkIdx] == curCap and wkInc and wkInc > 0 then
+			db.weeklyCapIncrease = wkInc
+		end
+	end
+	return false, curCap, curCap
+end
+
+function NS:SetValidatedWeeklyCap(capVal, totalPts, sourceTag)
+	local db = self:EnsureDB()
+	local tot = math.max(tonumber(totalPts) or 0, tonumber(db.totalPoints) or 0)
+	if not self:IsValidWeeklyCapCandidate(capVal, tot, db.rankMax) then
+		return false
+	end
+	capVal = math.floor(tonumber(capVal) + 0.5)
+	local incCap = self:GetSeasonCapFromIncrease(db.weeklyCapIncrease)
+	if incCap and incCap > capVal and sourceTag ~= "ui" and sourceTag ~= "cmd" then
+		return false
+	end
+	if db.weeklyCap ~= capVal then
+		db.weeklyCap = capVal
+		return true
+	end
+	return false
+end
 
 -- Epoca del reset semanal de WoW Forever (martes 08:00 UTC)
 local WEEKLY_RESET_EPOCH = 1793692800
@@ -430,8 +557,11 @@ function NS.IsOneTimeSeasonalQuestTitle(title)
 		or string.find(low, "semana%s*%d+")
 		or string.find(low, "woche%s*%d+")
 		or string.find(low, "semaine%s*%d+")
+		or string.find(low, "settimana%s*%d+")
 		or string.find(low, "недел[^%d]*%d+")
-		or string.find(title, "第%s*%d+%s*周") then
+		or string.find(title, "%d+%s*주차")
+		or string.find(title, "第%s*%d+%s*周")
+		or string.find(title, "第%s*%d+%s*週") then
 		return true
 	end
 	if string.find(low, "field of honor", 1, true)
@@ -439,8 +569,11 @@ function NS.IsOneTimeSeasonalQuestTitle(title)
 		or string.find(low, "campo de honra", 1, true)
 		or string.find(low, "schlachtfeld der ehre", 1, true)
 		or string.find(low, "champ d'honneur", 1, true)
+		or string.find(low, "campo d'onore", 1, true)
 		or string.find(low, "поле чести", 1, true)
-		or string.find(title, "荣誉之地", 1, true) then
+		or string.find(title, "명예의 전장", 1, true)
+		or string.find(title, "荣誉之地", 1, true)
+		or string.find(title, "榮譽之地", 1, true) then
 		return true
 	end
 	return false
@@ -610,6 +743,16 @@ function NS:CheckWeeklyRollover()
 		db.holidayBonusMap = nil
 		db.holidayBonusAt = 0
 		self.baselineCappedWeek = nil
+		if self.SEASON_CAPS and #self.SEASON_CAPS > 0 then
+			local curWk = self:GetSeasonWeekForCap(db.weeklyCap or 2700)
+			local nextWk = self.Clamp(curWk + weeksElapsed, 1, #self.SEASON_CAPS)
+			local steppedCap = self.SEASON_CAPS[nextWk]
+			if steppedCap and steppedCap > (tonumber(db.weeklyCap) or 0) then
+				db.weeklyCap = steppedCap
+				db.weeklyCapIncrease = (nextWk > 1) and (self.SEASON_CAPS[nextWk] - self.SEASON_CAPS[nextWk - 1]) or self.SEASON_CAPS[1]
+			end
+		end
+		self:SanitizeWeeklyCap(db, "rollover")
 		self:MarkWeeklyDirty()
 	else
 		db.weekKey = wk
@@ -725,6 +868,7 @@ function NS:EnsureDB()
 		end
 	end
 	self.db.useRealStats = (self.db.autoWR ~= false) and (self.db.autoQueue ~= false) and (self.db.autoMatch ~= false)
+	self:SanitizeWeeklyCap(self.db, "init")
 	dbInitialized = true
 	return self.db
 end
@@ -740,7 +884,9 @@ local function IsAVName(mapName)
 	local low = string.lower(mapName)
 	return string.find(low, "alterac", 1, true) ~= nil
 		or string.find(low, "альтерак", 1, true) ~= nil
+		or string.find(mapName, "알터랙", 1, true) ~= nil
 		or string.find(mapName, "奥特兰克", 1, true) ~= nil
+		or string.find(mapName, "奧特蘭克", 1, true) ~= nil
 end
 
 function NS:AddQueueSample(sec, mapName)
@@ -1909,12 +2055,20 @@ function NS:ComputeStats()
 	local rankCur = math.max(0, tonumber(db.rankCurrent) or 0)
 	local rankMax = math.max(1, tonumber(db.rankMax) or 750)
 	local totalPts = math.max(0, tonumber(db.totalPoints) or 0)
-	local weeklyCap = math.max(1, tonumber(db.weeklyCap) or 8400)
+	self:SanitizeWeeklyCap(db, "stats")
+	local weeklyCap = math.max(2700, tonumber(db.weeklyCap) or 8400)
 	local r14Target = math.max(1, tonumber(db.r14Target) or self.R14_TARGET)
 	local isCapped = (totalPts >= weeklyCap)
 	local isR14 = (totalPts >= r14Target)
 	local capInc = math.max(0, tonumber(db.weeklyCapIncrease) or 0)
 	local _, _, _, _, nextRankCumEnd, nextRankWeek = self:GetRankFromTotalPoints(totalPts)
+	local seasonWeek, _, nextCapTarget, _, capRankCeiling = self:GetSeasonWeekForCap(weeklyCap)
+	local seasonWeeksTotal = self.SEASON_CAPS and #self.SEASON_CAPS or 10
+
+	todaySummaryCache.wins = todayWins
+	todaySummaryCache.losses = todayLosses
+	todaySummaryCache.pts = todayPts
+	self.lastTodaySummary = todaySummaryCache
 
 	local weeksToR14Cap = nil
 	if r14Target > weeklyCap then
@@ -1958,6 +2112,8 @@ function NS:ComputeStats()
 		sessionStreak = self.session and self.session.streak or 0,
 		effectiveQuests = effectiveQuests, questBonus = questBonus, manualQuestPts = manualQVal,
 		rankCur = rankCur, rankMax = rankMax, totalPts = totalPts, weeklyCap = weeklyCap, r14Target = r14Target,
+		seasonWeek = seasonWeek, seasonWeeksTotal = seasonWeeksTotal, nextCapTarget = nextCapTarget, capRankCeiling = capRankCeiling,
+		capRemainingPts = math.max(0, weeklyCap - totalPts),
 		nextRankCumEnd = nextRankCumEnd, nextRankWeek = nextRankWeek,
 		isCapped = isCapped, isR14 = isR14, capInc = capInc, weeksToR14Cap = weeksToR14Cap,
 		hkToday = math.max(0, tonumber(db.hkToday) or 0),
@@ -2134,6 +2290,33 @@ SlashCmdList["WARLORDRANK"] = function(msg)
 		db.pos = { point = "CENTER", relPoint = "CENTER", x = 0, y = 0 }
 		if NS.ApplyWindowPosition then NS:ApplyWindowPosition() end
 		NS.Print(L.RESETPOS_OK)
+	elseif cmd == "cap" or cmd == "limite" then
+		local sub = string.match(rest or "", "^%s*(%d+)%s*$")
+		if sub then
+			local val = tonumber(sub)
+			if NS:IsValidWeeklyCapCandidate(val, db.totalPoints, nil) then
+				db.weeklyCap = math.floor(val + 0.5)
+				NS:SanitizeWeeklyCap(db, "cmd")
+				local stCur = NS:ComputeStats()
+				if NS.RefreshUI then NS:RefreshUI() end
+				local wkStr = string.format(L.SEASON_WEEK_FMT, stCur.seasonWeek or 1, stCur.seasonWeeksTotal or 10)
+				NS.Print(string.format(L.CAP_VALIDATED_FMT, NS.FormatNumber(stCur.weeklyCap), wkStr, stCur.capRankCeiling or 14))
+			else
+				local minAllowed = math.max(2700, tonumber(db.totalPoints) or 0)
+				local maxAllowed = math.max(30000, tonumber(db.r14Target) or 24750)
+				NS.Print(string.format(L.CAP_INVALID_FMT, tostring(sub), NS.FormatNumber(minAllowed), NS.FormatNumber(maxAllowed)))
+			end
+		else
+			local healed, oldC, newC = NS:SanitizeWeeklyCap(db, "cmd")
+			local stCur = NS:ComputeStats()
+			local wkStr = string.format(L.SEASON_WEEK_FMT, stCur.seasonWeek or 1, stCur.seasonWeeksTotal or 10)
+			if healed then
+				if NS.RefreshUI then NS:RefreshUI() end
+				NS.Print(string.format(L.CAP_HEALED_FMT, NS.FormatNumber(oldC), NS.FormatNumber(newC), wkStr))
+			else
+				NS.Print(string.format(L.CAP_VALIDATED_FMT, NS.FormatNumber(stCur.weeklyCap), wkStr, stCur.capRankCeiling or 14))
+			end
+		end
 	elseif cmd == "set" then
 		local a, b = string.match(rest or "", "^(%d+)%s*(%d*)$")
 		local total = tonumber(a)
@@ -2141,7 +2324,11 @@ SlashCmdList["WARLORDRANK"] = function(msg)
 		if total then
 			db.totalPoints = math.max(0, total)
 			NS.lastConfirmedServerTotal = nil
-			if cap and cap > 0 then db.weeklyCap = cap end
+			if cap and cap > 0 and NS:IsValidWeeklyCapCandidate(cap, db.totalPoints, nil) then
+				db.weeklyCap = math.floor(cap + 0.5)
+			else
+				NS:SanitizeWeeklyCap(db, "set")
+			end
 			NS:SyncRankFromTotalPoints(true)
 			NS:InitMilestoneBaseline()
 			if NS.RefreshUI then NS:RefreshUI() end

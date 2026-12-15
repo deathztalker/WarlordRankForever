@@ -34,6 +34,7 @@ local minimapBtn = nil
 local historyScroll = 0
 local mapScroll = 0
 local historyMapFilter = nil
+local historyOutcomeFilter = "all"
 local filteredMatchIndices = {}
 local RefreshHistoryTab
 
@@ -944,18 +945,26 @@ function NS:UpdateLiveStatusLine()
 	end
 
 	local ses = self.session or { wins = 0, losses = 0, pts = 0, streak = 0 }
+	local sWins, sLosses, sPts = ses.wins or 0, ses.losses or 0, ses.pts or 0
 	local streak = ses.streak or 0
-	local sesKey = string.format("%d:%d:%d:%d", ses.wins or 0, ses.losses or 0, ses.pts or 0, streak)
+	local tSum = self.lastTodaySummary
+	local useToday = (sWins == 0 and sLosses == 0 and sPts == 0 and tSum and ((tSum.wins or 0) + (tSum.losses or 0)) > 0) and true or false
+	local tWins = useToday and (tSum.wins or 0) or 0
+	local tLosses = useToday and (tSum.losses or 0) or 0
+	local sesKey = useToday
+		and string.format("T:%d:%d", tWins, tLosses)
+		or string.format("%d:%d:%d:%d", sWins, sLosses, sPts, streak)
 	if lastSessionKey ~= sesKey then
 		lastSessionKey = sesKey
-		if streak >= 2 then
-			ui.sessionText:SetText(string.format("%d%s-%d%s |cff44ee66(%d%s)|r", ses.wins or 0, L.W_SHORT, ses.losses or 0, L.L_SHORT, streak, L.W_SHORT))
+		if useToday then
+			ui.sessionText:SetText(string.format("|cff72cfff%s|r %d%s-%d%s", L.TODAY_SHORT, tWins, L.W_SHORT, tLosses, L.L_SHORT))
+		elseif streak >= 2 then
+			ui.sessionText:SetText(string.format("%d%s-%d%s |cff44ee66(%d%s)|r", sWins, L.W_SHORT, sLosses, L.L_SHORT, streak, L.W_SHORT))
 		elseif streak <= -2 then
-			ui.sessionText:SetText(string.format("%d%s-%d%s |cffff6655(%d%s)|r", ses.wins or 0, L.W_SHORT, ses.losses or 0, L.L_SHORT, math.abs(streak), L.L_SHORT))
+			ui.sessionText:SetText(string.format("%d%s-%d%s |cffff6655(%d%s)|r", sWins, L.W_SHORT, sLosses, L.L_SHORT, math.abs(streak), L.L_SHORT))
 		else
-			local ptsVal = ses.pts or 0
-			local ptsText = (ptsVal > 0) and string.format("|cffffcc33+%d%s|r", ptsVal, L.PTS_SHORT or "p") or string.format("+%d%s", ptsVal, L.PTS_SHORT or "p")
-			ui.sessionText:SetText(string.format("%d%s-%d%s (%s)", ses.wins or 0, L.W_SHORT, ses.losses or 0, L.L_SHORT, ptsText))
+			local ptsText = (sPts > 0) and string.format("|cffffcc33+%d%s|r", sPts, L.PTS_SHORT or "p") or string.format("+%d%s", sPts, L.PTS_SHORT or "p")
+			ui.sessionText:SetText(string.format("%d%s-%d%s (%s)", sWins, L.W_SHORT, sLosses, L.L_SHORT, ptsText))
 		end
 	end
 end
@@ -1110,6 +1119,15 @@ local function ShowProgressTooltip(barHolder, kind)
 	elseif kind == "cap" then
 		GameTooltip:AddLine(L.WEEKLY_CAP, theme.glow[1], theme.glow[2], theme.glow[3])
 		GameTooltip:AddDoubleLine(L.TT_PROGRESS, string.format("%s / %s (%s %s)", NS.FormatNumber(st.totalPts), NS.FormatNumber(st.weeklyCap), L.TT_MISSING, NS.FormatNumber(st.cap.raw)), 0.8, 0.8, 0.8, 1, 1, 1)
+		if st.seasonWeek and st.seasonWeeksTotal then
+			GameTooltip:AddDoubleLine(L.TT_SEASON_WEEK, string.format(L.SEASON_WEEK_FMT, st.seasonWeek, st.seasonWeeksTotal), 0.8, 0.8, 0.8, 1.0, 0.86, 0.34)
+		end
+		if (st.capRankCeiling or 0) > 0 then
+			GameTooltip:AddDoubleLine(L.TT_CAP_CEILING, string.format("R%d", st.capRankCeiling), 0.8, 0.8, 0.8, 0.72, 0.88, 1.0)
+		end
+		if st.nextCapTarget and st.nextCapTarget > st.weeklyCap then
+			GameTooltip:AddDoubleLine(L.TT_NEXT_CAP, NS.FormatNumber(st.nextCapTarget), 0.8, 0.8, 0.8, 0.58, 0.90, 0.68)
+		end
 		if st.capInc > 0 then
 			GameTooltip:AddDoubleLine(L.TT_CAP_INC, "+" .. tostring(st.capInc) .. " " .. (L.PTS_UNIT or "pts"), 0.8, 0.8, 0.8, 0.40, 0.92, 0.55)
 		end
@@ -1578,6 +1596,11 @@ local function BuildHistoryTab(parent, theme)
 	statsCard:EnableMouse(true)
 	ApplyCardBackdrop(statsCard, { 0.085, 0.075, 0.115, 0.95 }, { 0.04, 0.04, 0.068, 0.98 }, { 0.72, 0.56, 0.24 }, 0.80)
 	AddCornerAccents(statsCard, 0.82, 0.66, 0.28, 0.75, 5)
+	local statsCardTopTrim = statsCard:CreateTexture(nil, "ARTWORK", nil, 2)
+	statsCardTopTrim:SetPoint("TOPLEFT", 1, -1)
+	statsCardTopTrim:SetPoint("TOPRIGHT", -1, -1)
+	statsCardTopTrim:SetHeight(2)
+	ApplyGradient(statsCardTopTrim, "HORIZONTAL", theme.accent[1], theme.accent[2], theme.accent[3], 0.85, 0.96, 0.78, 0.28, 0.85)
 	statsCard:SetScript("OnEnter", function(c) ShowHKTooltip(c, "ANCHOR_RIGHT") end)
 	statsCard:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	AttachHoverHighlight(statsCard, 1.0, 0.88, 0.42, 0.07)
@@ -1693,25 +1716,49 @@ local function BuildHistoryTab(parent, theme)
 
 	local matchCountBtn = CreateFrame("Button", nil, parent)
 	matchCountBtn:SetPoint("TOPRIGHT", -12, -156)
-	matchCountBtn:SetSize(124, 14)
+	matchCountBtn:SetSize(96, 14)
 	matchCountBtn:EnableMouse(false)
 	AttachHoverHighlight(matchCountBtn, 1.0, 0.84, 0.28, 0.14)
 	matchCountBtn:SetScript("OnEnter", function(btn)
-		if not GameTooltip or not historyMapFilter then return end
+		if not GameTooltip or (not historyMapFilter and historyOutcomeFilter == "all") then return end
 		GameTooltip:SetOwner(btn, "ANCHOR_RIGHT")
 		GameTooltip:ClearLines()
-		GameTooltip:AddLine(tostring(historyMapFilter), 1.0, 0.84, 0.28)
-		GameTooltip:AddLine(L.TT_MAP_FILTER_HINT, 0.55, 0.82, 1.0, true)
+		GameTooltip:AddLine(tostring(historyMapFilter or NS.L.FILTER_ACTIVE_TAG), 1.0, 0.84, 0.28)
+		GameTooltip:AddLine(NS.L.TT_MAP_FILTER_HINT, 0.55, 0.82, 1.0, true)
 		GameTooltip:Show()
 	end)
 	matchCountBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	matchCountBtn:SetScript("OnClick", function(btn)
-		if not historyMapFilter then return end
+		if not historyMapFilter and historyOutcomeFilter == "all" then return end
 		historyMapFilter = nil
+		historyOutcomeFilter = "all"
 		historyScroll = 0
 		if GameTooltip and GameTooltip:IsOwned(btn) then GameTooltip:Hide() end
 		if RefreshHistoryTab then RefreshHistoryTab(NS:ComputeStats(), NS:EnsureDB()) end
 	end)
+
+	local fBonus = MakeFlatButton(parent, 24, 14, L.HIST_FILTER_BONUS, theme)
+	fBonus:SetPoint("RIGHT", matchCountBtn, "LEFT", -2, 0)
+	local fLoss = MakeFlatButton(parent, 20, 14, L.L_SHORT, theme)
+	fLoss:SetPoint("RIGHT", fBonus, "LEFT", -2, 0)
+	local fWin = MakeFlatButton(parent, 20, 14, L.W_SHORT, theme)
+	fWin:SetPoint("RIGHT", fLoss, "LEFT", -2, 0)
+	local fAll = MakeFlatButton(parent, 32, 14, L.HIST_FILTER_ALL, theme)
+	fAll:SetPoint("RIGHT", fWin, "LEFT", -2, 0)
+	matchHdr:SetPoint("RIGHT", fAll, "LEFT", -4, 0)
+
+	ui.filterBtns = { all = fAll, win = fWin, loss = fLoss, bonus = fBonus }
+	for fk, fbtn in pairs(ui.filterBtns) do
+		fbtn:SetScript("OnClick", function()
+			if historyOutcomeFilter == fk and fk ~= "all" then
+				historyOutcomeFilter = "all"
+			else
+				historyOutcomeFilter = fk
+			end
+			historyScroll = 0
+			if RefreshHistoryTab then RefreshHistoryTab(NS:ComputeStats(), NS:EnsureDB()) end
+		end)
+	end
 
 	local matchCount = MakeText(matchCountBtn, "GameFontHighlightSmall", "RIGHT")
 	matchCount:SetPoint("LEFT", 2, 0)
@@ -1724,10 +1771,15 @@ local function BuildHistoryTab(parent, theme)
 		local dbCur = NS:EnsureDB()
 		local hist = dbCur.history or {}
 		local totalH = #hist
-		if historyMapFilter then
+		if historyMapFilter or historyOutcomeFilter ~= "all" then
 			totalH = 0
 			for hi = 1, #hist do
-				if hist[hi] and hist[hi].map == historyMapFilter then
+				local hh = hist[hi]
+				if hh and (not historyMapFilter or hh.map == historyMapFilter)
+					and (historyOutcomeFilter == "all"
+						or (historyOutcomeFilter == "win" and hh.win)
+						or (historyOutcomeFilter == "loss" and not hh.win)
+						or (historyOutcomeFilter == "bonus" and hh.bonus)) then
 					totalH = totalH + 1
 				end
 			end
@@ -1914,12 +1966,18 @@ local function BuildSettingsTab(parent, theme, db)
 
 	local modeBtn = MakeFlatButton(parent, 172, 21, L.MODE_NORMAL, theme)
 	modeBtn:SetPoint("TOPLEFT", 12, -3)
-	modeBtn:SetScript("OnClick", function()
-		db.autoMode = false
-		db.bonusMode = not db.bonusMode
-		NS:RefreshUI()
+	modeBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	modeBtn:SetScript("OnClick", function(_, mouseBtn)
+		if mouseBtn == "RightButton" then
+			NS:RestoreAutoMode()
+			NS.Print(NS.L.AUTO_OK)
+		else
+			db.autoMode = false
+			db.bonusMode = not db.bonusMode
+			NS:RefreshUI()
+		end
 	end)
-	wireSimpleTooltip(modeBtn, function(Lc) return Lc.TT_MODE_TITLE end, function(Lc) return Lc.TT_SET_MODE_DESC end)
+	wireSimpleTooltip(modeBtn, function(Lc) return Lc.TT_MODE_TITLE end, function(Lc) return Lc.TT_MODE_CLICK end)
 
 	local sourceBtn = MakeFlatButton(parent, 172, 21, L.STATS_REAL, theme)
 	sourceBtn:SetPoint("TOPRIGHT", -12, -3)
@@ -1968,12 +2026,25 @@ local function BuildSettingsTab(parent, theme, db)
 	langBtn:SetPoint("TOPLEFT", 12, -51)
 	langBtn.text:SetTextColor(1.0, 0.88, 0.42)
 	langBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-	langBtn:SetScript("OnClick", function(_, mouseBtn)
+	if langBtn.EnableMouseWheel then
+		langBtn:EnableMouseWheel(true)
+		langBtn:SetScript("OnMouseWheel", function(btn, delta)
+			if NS.CycleLanguage then NS:CycleLanguage(delta > 0) end
+			if NS.ApplyLocalizedLabels then NS:ApplyLocalizedLabels() end
+			NS:RefreshUI()
+			if GameTooltip and GameTooltip:IsOwned(btn) then
+				GameTooltip:SetText(NS.L.LANG_LABEL .. ": " .. (NS.GetLanguageDisplayName and NS:GetLanguageDisplayName(db.language) or tostring(db.language)))
+				GameTooltip:AddLine(NS.L.TT_LANG_SCROLL_HINT, 0.55, 0.85, 1.0)
+				GameTooltip:Show()
+			end
+		end)
+	end
+	langBtn:SetScript("OnClick", function(btn, mouseBtn)
 		if mouseBtn == "RightButton" then
 			db.language = "auto"
 			if NS.ApplyLocale then NS:ApplyLocale("auto") end
 		elseif NS.CycleLanguage then
-			NS:CycleLanguage(false)
+			NS:CycleLanguage(IsShiftKeyDown and IsShiftKeyDown())
 		end
 		if NS.ApplyLocalizedLabels then NS:ApplyLocalizedLabels() end
 		NS:RefreshUI()
@@ -1985,7 +2056,7 @@ local function BuildSettingsTab(parent, theme, db)
 		local Lc = NS.L
 		GameTooltip:SetOwner(btn, "ANCHOR_RIGHT")
 		GameTooltip:SetText(Lc.LANG_LABEL)
-		GameTooltip:AddLine(Lc.TT_CLICK_LANG, 0.55, 0.85, 1.0)
+		GameTooltip:AddLine(Lc.TT_LANG_SCROLL_HINT, 0.55, 0.85, 1.0)
 		GameTooltip:Show()
 	end)
 	langBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
@@ -2217,8 +2288,14 @@ local function BuildSettingsTab(parent, theme, db)
 	simBox:SetPoint("TOPLEFT", 10, -132)
 	simBox:SetPoint("TOPRIGHT", -10, -132)
 	simBox:SetHeight(54)
+	simBox:EnableMouse(true)
 	ApplyCardBackdrop(simBox, { 0.055, 0.060, 0.095, 0.96 }, { 0.030, 0.032, 0.052, 0.98 }, bd, 0.72)
 	AddCornerAccents(simBox, 0.80, 0.64, 0.26, 0.55, 4)
+	AttachHoverHighlight(simBox, theme.glow[1], theme.glow[2], theme.glow[3], 0.07)
+	simBox:SetScript("OnMouseUp", function()
+		db.activeTab = "overview"
+		NS:RefreshUI()
+	end)
 
 	local simStripe = simBox:CreateTexture(nil, "ARTWORK", nil, 2)
 	simStripe:SetPoint("TOPLEFT", 1, -1)
@@ -2367,36 +2444,55 @@ RefreshHistoryTab = function(st, db)
 		end
 	end
 
+	if ui.filterBtns then
+		local bd = NS:GetTheme().border
+		for fk, fbtn in pairs(ui.filterBtns) do
+			local active = (historyOutcomeFilter == fk)
+			if active then
+				SetBackdropBorder(fbtn, 1.0, 0.84, 0.28, 0.96)
+				fbtn.text:SetTextColor(1.0, 0.86, 0.34)
+			else
+				SetBackdropBorder(fbtn, bd[1], bd[2], bd[3], 0.50)
+				fbtn.text:SetTextColor(0.66, 0.70, 0.78)
+			end
+		end
+	end
+
 	local history = db.history or {}
 	local rawTotal = #history
 	for k in pairs(filteredMatchIndices) do filteredMatchIndices[k] = nil end
 	local nFilt = 0
-	if historyMapFilter then
+	if historyMapFilter or historyOutcomeFilter ~= "all" then
 		for hi = 1, rawTotal do
 			local hh = history[hi]
-			if hh and hh.map == historyMapFilter then
+			if hh and (not historyMapFilter or hh.map == historyMapFilter)
+				and (historyOutcomeFilter == "all"
+					or (historyOutcomeFilter == "win" and hh.win)
+					or (historyOutcomeFilter == "loss" and not hh.win)
+					or (historyOutcomeFilter == "bonus" and hh.bonus)) then
 				nFilt = nFilt + 1
 				filteredMatchIndices[nFilt] = hi
 			end
 		end
-		if nFilt == 0 then
+		if nFilt == 0 and historyMapFilter and historyOutcomeFilter == "all" then
 			historyMapFilter = nil
 		end
 	end
-	if not historyMapFilter then
+	if not historyMapFilter and historyOutcomeFilter == "all" then
 		for hi = 1, rawTotal do
 			nFilt = nFilt + 1
 			filteredMatchIndices[nFilt] = hi
 		end
 	end
 
+	local hasAnyFilter = (historyMapFilter ~= nil or historyOutcomeFilter ~= "all")
 	local maxScroll = math.max(0, nFilt - 5)
 	historyScroll = NS.Clamp(historyScroll, 0, maxScroll)
 	if ui.matchCountBtn then
-		ui.matchCountBtn:EnableMouse(historyMapFilter ~= nil)
+		ui.matchCountBtn:EnableMouse(hasAnyFilter)
 	end
 	if ui.matchCount then
-		if historyMapFilter then
+		if hasAnyFilter then
 			if nFilt > 5 then
 				ui.matchCount:SetText(string.format("|cffffcc33[x] %s %d-%d/%d|r", L.FILTER_ACTIVE_TAG, historyScroll + 1, math.min(nFilt, historyScroll + 5), nFilt))
 			else
@@ -2479,6 +2575,12 @@ function NS:ApplyLocalizedLabels()
 
 	if ui.mapHdr       then ui.mapHdr:SetText(L.MAP_BREAKDOWN) end
 	if ui.matchHdr     then ui.matchHdr:SetText(L.RECENT_MATCHES) end
+	if ui.filterBtns then
+		if ui.filterBtns.all   then ui.filterBtns.all.text:SetText(L.HIST_FILTER_ALL) end
+		if ui.filterBtns.win   then ui.filterBtns.win.text:SetText(L.W_SHORT) end
+		if ui.filterBtns.loss  then ui.filterBtns.loss.text:SetText(L.L_SHORT) end
+		if ui.filterBtns.bonus then ui.filterBtns.bonus.text:SetText(L.HIST_FILTER_BONUS) end
+	end
 	if ui.historyEmpty then ui.historyEmpty:SetText(L.NO_HISTORY) end
 	if ui.shareBtn     then ui.shareBtn.text:SetText(L.SHARE_BTN) end
 	if ui.clearSesBtn  then ui.clearSesBtn.text:SetText(L.CLEAR_SES_BTN) end
@@ -2909,6 +3011,14 @@ local function ShowRankRoadmapTooltip(anchorFrame, anchorDir)
 			rightStr = string.format("%s · %s", NS.FormatNumber(cum), wkStr)
 		end
 		GameTooltip:AddDoubleLine(leftStr, rightStr, lr, lg, lb, rr, rg, rb)
+		if weeklyCap < 24750 and cum <= weeklyCap and i < #NS.RANK_TABLE then
+			local nextReq = NS:GetExpectedRankMax(i)
+			if (cum + nextReq) > weeklyCap then
+				local wkIdx = NS.GetSeasonWeekForCap and NS:GetSeasonWeekForCap(weeklyCap) or 1
+				local wkTag = string.format(L.SEASON_WEEK_FMT, wkIdx, #(NS.SEASON_CAPS or {}))
+				GameTooltip:AddLine(string.format(L.ROADMAP_CAP_LINE_FMT, NS.FormatNumber(weeklyCap), wkTag), 1.0, 0.82, 0.24)
+			end
+		end
 	end
 
 	GameTooltip:AddLine(" ")

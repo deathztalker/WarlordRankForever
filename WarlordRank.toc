@@ -1,15 +1,18 @@
 ## Interface: 16001, 30300
 ## Title: |cffcc2222Warlord|r|cffffcc33Rank|r |cff55ccffForever|r
-## Notes: PvP Rank 14 tracker for WoW Forever: 3-tab UI, embedded PvP stats, career HKs, minimap icon and 7-language support.
-## Notes-esES: Rastreador PvP de Rango 14 para WoW Forever: UI en 3 pestañas, integrado en JcJ, HK totales, minimapa y multidioma.
-## Notes-esMX: Rastreador PvP de Rango 14 para WoW Forever: UI en 3 pestañas, integrado en JcJ, HK totales, minimapa y multidioma.
-## Notes-ptBR: Rastreador JxJ Ranque 14 para WoW Forever: 3 abas, integrado no JxJ, HK totais e multilíngue.
-## Notes-deDE: PvP Rang 14 Tracker für WoW Forever: 3-Tab-UI, im PvP integriert, Gesamt-ES und mehrsprachig.
-## Notes-frFR: Suivi JcJ Rang 14 pour WoW Forever : interface 3 onglets, intégré au JcJ, VH totales et multilingue.
-## Notes-ruRU: Трекер PvP 14 ранга для WoW Forever: 3 вкладки, интеграция в PvP, общие ПП и мультиязычность.
-## Notes-zhCN: WoW Forever R14 军阶追踪器：3标签面板、嵌入PvP界面、生涯击杀统计与多语言支持。
+## Notes: PvP Rank 14 tracker for WoW Forever: 3-tab UI, embedded PvP stats, career HKs, minimap icon and 10-language support.
+## Notes-esES: Rastreador PvP de Rango 14 para WoW Forever: UI en 3 pestañas, integrado en JcJ, HK totales, minimapa y 10 idiomas.
+## Notes-esMX: Rastreador PvP de Rango 14 para WoW Forever: UI en 3 pestañas, integrado en JcJ, HK totales, minimapa y 10 idiomas.
+## Notes-ptBR: Rastreador JxJ Ranque 14 para WoW Forever: 3 abas, integrado no JxJ, HK totais e 10 idiomas.
+## Notes-deDE: PvP Rang 14 Tracker für WoW Forever: 3-Tab-UI, im PvP integriert, Gesamt-ES und 10 Sprachen.
+## Notes-frFR: Suivi JcJ Rang 14 pour WoW Forever : interface 3 onglets, intégré au JcJ, VH totales et 10 langues.
+## Notes-itIT: Tracker PvP Grado 14 per WoW Forever: pannello a 3 schede, integrato nel PvP, HK totali e 10 lingue.
+## Notes-ruRU: Трекер PvP 14 ранга для WoW Forever: 3 вкладки, интеграция в PvP, общие ПП и 10 языков.
+## Notes-koKR: WoW Forever PvP 14계급 추적기: 3탭 대시보드, PvP 창 통합, 누적 명예 승수 및 10개 언어 지원.
+## Notes-zhCN: WoW Forever R14 军阶追踪器：3标签面板、嵌入PvP界面、生涯击杀统计与10种语言支持。
+## Notes-zhTW: WoW Forever R14 軍階追蹤器：三標籤面板、嵌入 PvP 介面、生涯擊殺統計與 10 種語言支援。
 ## Author: Deathztalker (John Matias Ortiz Peñailillo)
-## Version: 4.9.3
+## Version: 5.0.0
 ## IconTexture: Interface\AddOns\WarlordRank\Media\Icon
 ## Category-enUS: PvP
 ## Category-esES: JcJ
@@ -17,8 +20,11 @@
 ## Category-ptBR: JxJ
 ## Category-deDE: PvP
 ## Category-frFR: JcJ
+## Category-itIT: PvP
 ## Category-ruRU: PvP
+## Category-koKR: PvP
 ## Category-zhCN: PvP
+## Category-zhTW: PvP
 ## X-Character: Augustø Pynøchet (Shaman Lv 60)
 ## X-BattleTag: Deathztalker#1444
 ## X-Website: https://github.com/deathztalker/WarlordRank

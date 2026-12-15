@@ -1,5 +1,17 @@
 # Changelog
 
+## v5.0.0
+- **Ironclad Weekly Cap Validation & Auto-Heal (`Core.lua`, `Scanner.lua`):**
+  - Fixed a high-rank bug (observed at Rank 9+) where single-rank bar totals (such as `2,100` rank points) or fallback UI scans could overwrite `db.weeklyCap`, displaying impossible caps like `12,150 / 2,100`.
+  - Added `NS.SEASON_CAP_BY_INC`, `NS:GetSeasonWeekForCap()`, `NS:IsValidWeeklyCapCandidate()`, `NS:SetValidatedWeeklyCap()`, and `NS:SanitizeWeeklyCap()` across `EnsureDB`, `ComputeStats`, `CheckWeeklyRollover`, `TrySyncFromCurrencyAPI`, `TryMatchText`, and the fallback scanner (`isRankPtsLine` guard).
+  - Existing corrupted caps heal automatically on login/reload/scan using official weekly cap increases (`+4,450 -> 16,600`, etc.) and season progression thresholds; added `/wr cap [value]` command for manual verification/override.
+- **10 Official WoW Client Languages (`Locale.lua`, `Scanner.lua`, `Core.lua`, `BattlegroundTracker.lua`, `WarlordRank.toc`):**
+  - Expanded localization coverage from 7 to **10 full languages** with `268/268` parity by adding **Italiano (`itIT`)**, **한국어 (`koKR`)**, and **繁體中文 (`zhTW`)**, including full PvP UI/chat/quest scanner patterns and Alterac Valley exclusions.
+- **v5.0.0 Visual & UX Overhaul (`UI.lua`, `EmbedPvP.lua`, `Locale.lua`):**
+  - Added instant History outcome filter pills (`All` / `W` / `L` / `B+`) combinable with Map Breakdown filtering, `[x]` clear button, and a luxury `statsCardTopTrim` on History's career card.
+  - Added **Season Week (`W#/10`)**, **Cap Max Rank (`R#`)**, and **Next Week Cap** inside the Weekly Cap bar tooltip, embed reset header, and a golden Weekly Cap boundary divider inside the **14-Rank Progression Roadmap**.
+  - Added persistent **Today BG record fallback** in the status line when the in-memory session is `0-0` after `/reload`, Right-click Auto restore + scroll-wheel language cycling (`TT_LANG_SCROLL_HINT`), and clickable Live Simulation Preview in Settings.
+
 ## v4.9.3
 - **Fixed `Shift+Click` Rank Table Printing & Shared Helper (`Core.lua`, `EmbedPvP.lua`, `UI.lua`):**
   - Implemented `NS:PrintRankTable()` cleanly in `Core.lua` (fixing `Shift+Click` on `lTitleBtn` in `EmbedPvP.lua` and reusing it from `/wr ranks`, `crestFrame`, and progress bars).

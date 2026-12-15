@@ -619,12 +619,22 @@ function NS:UpdatePvPEmbedStatus()
 	end
 
 	local ses = self.session or { wins = 0, losses = 0, pts = 0 }
-	local ptsVal = ses.pts or 0
-	local sesKey = string.format("%d:%d:%d", ses.wins or 0, ses.losses or 0, ptsVal)
+	local sWins, sLosses, sPts = ses.wins or 0, ses.losses or 0, ses.pts or 0
+	local tSum = self.lastTodaySummary
+	local useToday = (sWins == 0 and sLosses == 0 and sPts == 0 and tSum and ((tSum.wins or 0) + (tSum.losses or 0)) > 0) and true or false
+	local tWins = useToday and (tSum.wins or 0) or 0
+	local tLosses = useToday and (tSum.losses or 0) or 0
+	local sesKey = useToday
+		and string.format("T:%d:%d", tWins, tLosses)
+		or string.format("%d:%d:%d", sWins, sLosses, sPts)
 	if lastEmbedSessionKey ~= sesKey then
 		lastEmbedSessionKey = sesKey
-		local ptsText = (ptsVal > 0) and string.format("|cffffcc33+%d%s|r", ptsVal, L.PTS_SHORT or "p") or string.format("+%d%s", ptsVal, L.PTS_SHORT or "p")
-		emb.rSession:SetText(string.format("%d%s-%d%s (%s)", ses.wins or 0, L.W_SHORT, ses.losses or 0, L.L_SHORT, ptsText))
+		if useToday then
+			emb.rSession:SetText(string.format("|cff72cfff%s|r %d%s-%d%s", L.TODAY_SHORT, tWins, L.W_SHORT, tLosses, L.L_SHORT))
+		else
+			local ptsText = (sPts > 0) and string.format("|cffffcc33+%d%s|r", sPts, L.PTS_SHORT or "p") or string.format("+%d%s", sPts, L.PTS_SHORT or "p")
+			emb.rSession:SetText(string.format("%d%s-%d%s (%s)", sWins, L.W_SHORT, sLosses, L.L_SHORT, ptsText))
+		end
 	end
 end
 
@@ -684,7 +694,12 @@ function NS:RefreshPvPEmbed(precomputedStats)
 
 	emb.lCompactBtn:SetShown(not wideMode)
 	emb.lReset:SetShown(wideMode)
-	emb.lReset:SetText(L.RESET_SHORT .. " " .. NS.FormatResetCountdown(w.secUntilReset))
+	if st.seasonWeek and st.seasonWeeksTotal then
+		local wkTag = string.format(L.SEASON_WEEK_FMT, st.seasonWeek, st.seasonWeeksTotal)
+		emb.lReset:SetText(string.format("|cffffcc33%s|r · %s %s", wkTag, L.RESET_SHORT, NS.FormatResetCountdown(w.secUntilReset)))
+	else
+		emb.lReset:SetText(L.RESET_SHORT .. " " .. NS.FormatResetCountdown(w.secUntilReset))
+	end
 
 	-- Barras del embed (Siguiente Rango, Cap Semanal y Meta R14)
 	if (db.rankNumber or 0) >= 14 or st.isR14 then

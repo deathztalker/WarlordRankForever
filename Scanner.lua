@@ -66,6 +66,11 @@ local QUEST_KEYWORDS = {
 	"semanal jcj",
 	"semanal jxj",
 	"pvp weekly",
+	"settimanale pvp",
+	"campo d'onore",
+	"chiamata alle armi",
+	"per un grande onore",
+	"viaggio della stagione",
 	"feld der ehre",
 	"ruf zu den waffen",
 	"fur grosse ehre",
@@ -75,8 +80,16 @@ local QUEST_KEYWORDS = {
 	"hebdomadaire jcj",
 	"поле чести",
 	"зов к оружию",
+	"명예의 전장",
+	"전투의 부름",
+	"위대한 명예를 위하여",
+	"시즌 여정",
 	"荣誉战场",
 	"战斗的召唤",
+	"榮譽之地",
+	"戰鬥的召喚",
+	"為了偉大的榮譽",
+	"賽季旅程",
 	"travesia de temporada",
 	"season's journey",
 	"seasons journey",
@@ -170,8 +183,13 @@ function NS.IsRankPointsCurrencyName(rawName)
 		or string.find(name, "pontos de ranque", 1, true) ~= nil
 		or string.find(name, "rangpunkte", 1, true) ~= nil
 		or string.find(name, "points de rang", 1, true) ~= nil
+		or string.find(name, "punti grado", 1, true) ~= nil
+		or string.find(name, "punti di grado", 1, true) ~= nil
 		or string.find(name, "очки ранга", 1, true) ~= nil
+		or string.find(rawName, "계급 점수", 1, true) ~= nil
 		or string.find(rawName, "军阶点数", 1, true) ~= nil
+		or string.find(rawName, "軍階點數", 1, true) ~= nil
+		or string.find(rawName, "階級點數", 1, true) ~= nil
 end
 
 function NS.ParseRankPointsFromText(rawText)
@@ -187,9 +205,15 @@ function NS.ParseRankPointsFromText(rawText)
 		or string.match(low, "(%d[%d%.,]*)%s*pontos? de ranque")
 		or string.match(low, "(%d[%d%.,]*)%s*rangpunkte")
 		or string.match(low, "(%d[%d%.,]*)%s*points? de rang")
+		or string.match(low, "(%d[%d%.,]*)%s*punti? d?i? ?grado")
+		or string.match(low, "punti? d?i? ?grado[^%d]*x?(%d[%d%.,]*)")
 		or string.match(low, "(%d[%d%.,]*)%s*очк[^%d]*ранга")
+		or string.match(norm, "계급 점수[^%d]*(%d[%d%.,]*)")
+		or string.match(norm, "(%d[%d%.,]*)%s*계급 점수")
 		or string.match(norm, "(%d[%d%.,]*)%s*军阶点数")
 		or string.match(norm, "军阶点数[^%d]*(%d[%d%.,]*)")
+		or string.match(norm, "(%d[%d%.,]*)%s*軍階點數")
+		or string.match(norm, "軍階點數[^%d]*(%d[%d%.,]*)")
 	if not numStr and hasRankName then
 		numStr = string.match(low, "aumentad[oa] en%s*(%d[%d%.,]*)")
 			or string.match(low, "aumento[^%d]*(%d[%d%.,]*)")
@@ -198,8 +222,12 @@ function NS.ParseRankPointsFromText(rawText)
 			or string.match(low, "aumentou em%s*(%d[%d%.,]*)")
 			or string.match(low, "um%s*(%d[%d%.,]*)%s*erhoht")
 			or string.match(low, "augmente de%s*(%d[%d%.,]*)")
+			or string.match(low, "aumentat[oa] di%s*(%d[%d%.,]*)")
 			or string.match(low, "увеличена на%s*(%d[%d%.,]*)")
+			or string.match(norm, "(%d[%d%.,]*)만큼 증가")
+			or string.match(norm, "평판이%s*(%d[%d%.,]*)")
 			or string.match(norm, "声望提高了%s*(%d[%d%.,]*)")
+			or string.match(norm, "聲望提高了%s*(%d[%d%.,]*)")
 	end
 	if not numStr then return nil end
 	local pts = NS.ParseNumber(numStr)
@@ -792,9 +820,10 @@ function NS:TrySyncFromCurrencyAPI(silent)
 				end
 			end
 		end
-		if maxQty and maxQty >= 1000 and db.weeklyCap ~= maxQty then
-			db.weeklyCap = maxQty
-			updated = true
+		if maxQty and maxQty >= 2700 and self.SetValidatedWeeklyCap then
+			if self:SetValidatedWeeklyCap(maxQty, bestTot or db.totalPoints, "currency") then
+				updated = true
+			end
 		end
 		if updated then
 			db.lastScanAt = (time and time()) or db.lastScanAt or 0
@@ -1563,14 +1592,21 @@ local function ExtractFromStrings(db)
 				or string.match(lowFolded, "progresso de ranque total%s*:?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
 				or string.match(lowFolded, "gesamter rangfortschritt%s*:?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
 				or string.match(lowFolded, "progression de rang totale%s*:?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
+				or string.match(lowFolded, "progresso d?i? ?grado totale%s*:?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
 				or string.match(lowFolded, "общий прогресс ранга%s*:?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
+				or (rawNorm and string.match(rawNorm, "총 계급 진척도[^%d]*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)"))
 				or (rawNorm and string.match(rawNorm, "总军阶进度%s*[:：]?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)"))
+				or (rawNorm and string.match(rawNorm, "總軍階進度%s*[:：]?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)"))
 			if totStr and capStr then
 				local totVal = NS.ParseNumber(totStr)
 				local capVal = NS.ParseNumber(capStr)
 				if totVal and capVal and capVal > 0 then
-					if db.totalPoints ~= totVal or db.weeklyCap ~= capVal then
+					if db.totalPoints ~= totVal then
 						db.totalPoints = totVal
+						updated = true
+					end
+					if (not NS.IsValidWeeklyCapCandidate or NS:IsValidWeeklyCapCandidate(capVal, math.max(totVal, db.totalPoints or 0), db.rankMax))
+						and db.weeklyCap ~= capVal then
 						db.weeklyCap = capVal
 						updated = true
 					end
@@ -1591,8 +1627,11 @@ local function ExtractFromStrings(db)
 				or string.match(lowFolded, "pontos de classificacao%s*:?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
 				or string.match(lowFolded, "rangpunkte%s*:?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
 				or string.match(lowFolded, "points de rang%s*:?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
+				or string.match(lowFolded, "punti d?i? ?grado%s*:?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
 				or string.match(lowFolded, "очки ранга%s*:?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)")
+				or (rawNorm and string.match(rawNorm, "계급 점수[^%d]*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)"))
 				or (rawNorm and string.match(rawNorm, "军阶点数%s*[:：]?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)"))
+				or (rawNorm and string.match(rawNorm, "軍階點數%s*[:：]?%s*(%d[%d%., ]*)%s*/%s*(%d[%d%., ]*)"))
 			if rCurStr and rMaxStr then
 				local rCur = NS.ParseNumber(rCurStr)
 				local rMax = NS.ParseNumber(rMaxStr)
@@ -1616,13 +1655,19 @@ local function ExtractFromStrings(db)
 				or string.match(lowFolded, "aumento do limite[^%d]*([%d%.,]+)")
 				or string.match(lowFolded, "wochencap%-erhohung[^%d]*([%d%.,]+)")
 				or string.match(lowFolded, "augmentation de limite[^%d]*([%d%.,]+)")
+				or string.match(lowFolded, "aumento del limite[^%d]*([%d%.,]+)")
 				or string.match(lowFolded, "увеличение лимита[^%d]*([%d%.,]+)")
+				or (rawNorm and string.match(rawNorm, "주간 한도 증가[^%d]*([%d%.,]+)"))
 				or (rawNorm and string.match(rawNorm, "本周上限提升[^%d]*([%d%.,]+)"))
+				or (rawNorm and string.match(rawNorm, "本週上限提升[^%d]*([%d%.,]+)"))
 			if incStr then
 				local inc = NS.ParseNumber(incStr)
 				if inc then
 					if db.weeklyCapIncrease ~= inc then
 						db.weeklyCapIncrease = inc
+						updated = true
+					end
+					if NS.SanitizeWeeklyCap and NS:SanitizeWeeklyCap(db, "capInc") then
 						updated = true
 					end
 					gotCapInc = true
@@ -1637,7 +1682,9 @@ local function ExtractFromStrings(db)
 				or string.match(lowFolded, "maximo de%s*([%d%.,]+)%s*para o ranque%s*14")
 				or string.match(lowFolded, "maximum von%s*([%d%.,]+)%s*fur rang%s*14")
 				or string.match(lowFolded, "maximum de%s*([%d%.,]+)%s*pour le rang%s*14")
+				or string.match(lowFolded, "massimo di%s*([%d%.,]+)%s*per il grado%s*14")
 				or string.match(lowFolded, "максимум[^%d]*([%d%.,]+)[^%d]*14")
+				or (rawNorm and string.match(rawNorm, "최대[^%d]*([%d%.,]+)[^%d]*14"))
 				or (rawNorm and string.match(rawNorm, "最高[^%d]*([%d%.,]+)[^%d]*14"))
 			if r14Str then
 				local r14Val = NS.ParseNumber(r14Str)
@@ -1657,6 +1704,7 @@ local function ExtractFromStrings(db)
 				or string.match(foldedNorm, "^[Rr][Aa][Nn][Kk]%s+(%d+)%s*[%-%:]%s*(.+)$")
 				or string.match(foldedNorm, "^[Rr][Aa][Nn][Qq][Uu][Ee]%s+(%d+)%s*[%-%:]%s*(.+)$")
 				or string.match(foldedNorm, "^[Rr][Aa][Nn][Gg]%s+(%d+)%s*[%-%:]%s*(.+)$")
+				or string.match(foldedNorm, "^[Gg][Rr][Aa][Dd][Oo]%s+(%d+)%s*[%-%:]%s*(.+)$")
 			if not rNumStr then
 				local sPos, _, num2, name2 = string.find(foldedNorm, "[Rr][Aa][Nn][Gg][Oo]%s+(%d+)%s*[%-%:]%s*([^%|]+)")
 				if not sPos then
@@ -1668,6 +1716,9 @@ local function ExtractFromStrings(db)
 				if not sPos then
 					sPos, _, num2, name2 = string.find(foldedNorm, "[Rr][Aa][Nn][Gg]%s+(%d+)%s*[%-%:]%s*([^%|]+)")
 				end
+				if not sPos then
+					sPos, _, num2, name2 = string.find(foldedNorm, "[Gg][Rr][Aa][Dd][Oo]%s+(%d+)%s*[%-%:]%s*([^%|]+)")
+				end
 				if sPos then rNumStr, rName = num2, name2 end
 			end
 			if not rNumStr then
@@ -1675,9 +1726,17 @@ local function ExtractFromStrings(db)
 				if ruNum and ruName then
 					rNumStr, rName = ruNum, ruName
 				else
-					local zhNum, zhName = string.match(rawNorm, "军阶%s*(%d+)%s*[%-%:：]%s*([^%|]+)")
-					if zhNum and zhName then
-						rNumStr, rName = zhNum, zhName
+					local koNum, koName = string.match(rawNorm, "계급%s*(%d+)%s*[%-%:]%s*([^%|]+)")
+					if koNum and koName then
+						rNumStr, rName = koNum, koName
+					else
+						local zhNum, zhName = string.match(rawNorm, "军阶%s*(%d+)%s*[%-%:：]%s*([^%|]+)")
+						if not zhNum then
+							zhNum, zhName = string.match(rawNorm, "軍階%s*(%d+)%s*[%-%:：]%s*([^%|]+)")
+						end
+						if zhNum and zhName then
+							rNumStr, rName = zhNum, zhName
+						end
 					end
 				end
 			end
@@ -1692,6 +1751,9 @@ local function ExtractFromStrings(db)
 				end
 				if not origNumStr then
 					origNumStr, origName = string.match(rawNorm, "[Rr][Aa][Nn][Gg]%s+(%d+)%s*[%-%:]%s*([^%|]+)")
+				end
+				if not origNumStr then
+					origNumStr, origName = string.match(rawNorm, "[Gg][Rr][Aa][Dd][Oo]%s+(%d+)%s*[%-%:]%s*([^%|]+)")
 				end
 				local cleanName = string.gsub((origName or rName), "%s+$", "")
 				if rNum and cleanName ~= "" then
@@ -1784,11 +1846,26 @@ local function ExtractFromStrings(db)
 			or string.find(joined, "rango", 1, true)
 			or string.find(joined, "ranque", 1, true)
 			or string.find(joined, "rang", 1, true)
+			or string.find(joined, "grado", 1, true)
 			or string.find(joined, "ранг", 1, true)
+			or string.find(joined, "계급", 1, true)
 			or string.find(joined, "军阶", 1, true)
+			or string.find(joined, "軍階", 1, true)
 		if hasPvPClue then
 			for i = 1, scanCount do
 				local norm = scanNorms[i]
+				local lowLine = foldedAll[i] or ""
+				local isRankPtsLine = string.find(lowLine, "puntos de rango", 1, true)
+					or string.find(lowLine, "rank points", 1, true)
+					or string.find(lowLine, "pontos de ranque", 1, true)
+					or string.find(lowLine, "pontos de classificacao", 1, true)
+					or string.find(lowLine, "rangpunkte", 1, true)
+					or string.find(lowLine, "points de rang", 1, true)
+					or string.find(lowLine, "punti grado", 1, true)
+					or string.find(lowLine, "очки ранга", 1, true)
+					or string.find(norm, "계급 점수", 1, true)
+					or string.find(norm, "军阶点数", 1, true)
+					or string.find(norm, "軍階點數", 1, true)
 				local owner = scanOwners[i]
 				local inPvPRoot = owner and (not IsOwnAddonFrame(owner)) and (IsDescendantOf(owner, _G.PVPRankFrame) or IsDescendantOf(owner, _G.PVPFrame) or IsDescendantOf(owner, _G.HonorFrame) or IsDescendantOf(owner, _G.PVPParentFrame))
 				if inPvPRoot then
@@ -1796,7 +1873,8 @@ local function ExtractFromStrings(db)
 					local aVal = aStr and NS.ParseNumber(aStr)
 					local bVal = bStr and NS.ParseNumber(bStr)
 					if aVal and bVal and aVal <= bVal then
-						if not gotTotal and bVal >= 2000 and bVal <= 30000 then
+						if not gotTotal and not isRankPtsLine and bVal >= 2700 and bVal <= 30000
+							and (not NS.IsValidWeeklyCapCandidate or NS:IsValidWeeklyCapCandidate(bVal, math.max(aVal, db.totalPoints or 0), matchedRankMax or db.rankMax)) then
 							if db.totalPoints ~= aVal or db.weeklyCap ~= bVal then
 								db.totalPoints = aVal
 								db.weeklyCap = bVal
@@ -1821,6 +1899,10 @@ local function ExtractFromStrings(db)
 				end
 			end
 		end
+	end
+
+	if NS.SanitizeWeeklyCap and NS:SanitizeWeeklyCap(db, "scan") then
+		updated = true
 	end
 
 	if matchedRankMax and matchedRankMax > 0 then

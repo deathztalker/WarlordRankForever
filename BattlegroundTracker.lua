@@ -19,7 +19,9 @@ local function IsAlteracValley(mapName)
 	local low = string.lower(mapName)
 	return string.find(low, "alterac", 1, true) ~= nil
 		or string.find(low, "альтерак", 1, true) ~= nil
+		or string.find(mapName, "알터랙", 1, true) ~= nil
 		or string.find(mapName, "奥特兰克", 1, true) ~= nil
+		or string.find(mapName, "奧特蘭克", 1, true) ~= nil
 end
 
 local function PlayerWonBattlefield(winner)
