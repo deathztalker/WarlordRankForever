@@ -1,5 +1,14 @@
 # Changelog
 
+## v5.5.0
+- **Full Field Validation & Edge-Case Hardening (`Core.lua`, `Scanner.lua`):**
+  - Added comprehensive field-by-field SavedVariables validation (`NS:ValidateDB` + `FiniteNum`) invoked on load/initialization and manual `/wr scan` syncs to clamp out-of-range metrics, reject corrupt types/`NaN`/`inf`, normalize HK floor invariants, and validate rank/cap boundaries cleanly.
+  - Hardened `NS.ParseNumber` against French/Russian UTF-8 non-breaking spaces (`\194\160`, `\226\128\175`), hardened `NS.Clamp`, `NS.FormatNumber`, and `NS.FormatCompact` against non-finite inputs, and ensured `RecordMatch` marks `entry.sessionCredited` accurately when already at Weekly Cap so delayed server/chat reconciliation cannot inflate `session.pts`.
+  - Symmetrized `Scanner.lua:ParseRankPointsFromText` reverse-order number matching across all 10 official WoW languages (adding reverse patterns for `ptBR`, `deDE`, `frFR`, and `ruRU`).
+- **Smart Viewport Tooltips & Visual Craft (`UI.lua`, `EmbedPvP.lua`):**
+  - Added viewport-aware `GetSmartAnchor()` positioning across tooltips so right-side hovers automatically flip left near the screen edge instead of clipping off-screen.
+  - Reset button label depression on `OnHide` in `MakeFlatButton`, highlighted active dashboard tabs with a warm gold border, framed Map Breakdown winrate bars with crisp `1px` borders, and added balanced bottom mirror trims (`leftBotTrim`, `rightBotTrim`) on Blizzard PvP embed cards.
+
 ## v5.4.0
 - **Visual Craft & Milestone Overhaul (`UI.lua`, `EmbedPvP.lua`):**
   - Added dynamic milestone bar borders (`SetBarBorderColor`) and Rank Crest halo states (`_crestGlowMode`): Weekly Cap bars and the crest glow emerald (`(100% · OK)`) upon reaching cap, and Rank 14 / Rank Progress bars + crest shift to regal gold (`(100% · MAX)`) upon reaching Rank 14.

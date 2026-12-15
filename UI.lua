@@ -252,16 +252,18 @@ local function MakeFlatButton(parent, w, h, label, theme, goldStyle)
 	b.text = fs
 
 	if b.HookScript then
+		local function resetLbl()
+			fs:ClearAllPoints()
+			fs:SetPoint("LEFT", 3, 0)
+			fs:SetPoint("RIGHT", -3, 0)
+		end
 		b:HookScript("OnMouseDown", function()
 			fs:ClearAllPoints()
 			fs:SetPoint("LEFT", 3, -1)
 			fs:SetPoint("RIGHT", -3, -1)
 		end)
-		b:HookScript("OnMouseUp", function()
-			fs:ClearAllPoints()
-			fs:SetPoint("LEFT", 3, 0)
-			fs:SetPoint("RIGHT", -3, 0)
-		end)
+		b:HookScript("OnMouseUp", resetLbl)
+		b:HookScript("OnHide", resetLbl)
 	end
 	return b
 end
@@ -1023,7 +1025,30 @@ function NS:OnQueuePop(mapName)
 	if self.UpdateMinimapBadge then self:UpdateMinimapBadge() end
 end
 
--- Tooltips interactivos (100% multidioma)
+-- Tooltips interactivos (100% multidioma, con deteccion inteligente de bordes de pantalla)
+local function GetSmartAnchor(frame, preferred)
+	local pref = preferred or "ANCHOR_RIGHT"
+	if pref ~= "ANCHOR_RIGHT" and pref ~= "ANCHOR_LEFT" then
+		return pref
+	end
+	if frame and frame.GetCenter and _G.UIParent and _G.UIParent.GetWidth then
+		local okC, cx = pcall(frame.GetCenter, frame)
+		local sw = _G.UIParent:GetWidth()
+		if okC and NS.IsPlain(cx) and type(cx) == "number" and sw and sw > 0 then
+			local scale = (frame.GetEffectiveScale and frame:GetEffectiveScale()) or 1
+			local uScale = (_G.UIParent.GetEffectiveScale and _G.UIParent:GetEffectiveScale()) or 1
+			local screenX = cx * (scale / math.max(0.01, uScale))
+			if pref == "ANCHOR_RIGHT" and screenX > (sw * 0.62) then
+				return "ANCHOR_LEFT"
+			elseif pref == "ANCHOR_LEFT" and screenX < (sw * 0.35) then
+				return "ANCHOR_RIGHT"
+			end
+		end
+	end
+	return pref
+end
+UI.GetSmartAnchor = GetSmartAnchor
+
 local function ShowHKTooltip(anchorFrame, anchorDir)
 	if not GameTooltip then return end
 	local db = NS:EnsureDB()
@@ -1031,7 +1056,7 @@ local function ShowHKTooltip(anchorFrame, anchorDir)
 	local L = NS.L
 	local theme = NS:GetTheme()
 
-	GameTooltip:SetOwner(anchorFrame, anchorDir or "ANCHOR_TOP")
+	GameTooltip:SetOwner(anchorFrame, GetSmartAnchor(anchorFrame, anchorDir or "ANCHOR_TOP"))
 	GameTooltip:ClearLines()
 	GameTooltip:AddLine(L.HK_TITLE, theme.glow[1], theme.glow[2], theme.glow[3])
 	GameTooltip:AddDoubleLine(L.HK_LIFETIME, NS.FormatNumber(st.hkLifetime), 0.85, 0.85, 0.85, 1.0, 0.86, 0.30)
@@ -1075,7 +1100,7 @@ local function ShowWeeklyTooltip(cardFrame)
 	local w = NS:GetWeeklySummary()
 	local theme = NS:GetTheme()
 
-	GameTooltip:SetOwner(cardFrame, "ANCHOR_RIGHT")
+	GameTooltip:SetOwner(cardFrame, GetSmartAnchor(cardFrame, "ANCHOR_RIGHT"))
 	GameTooltip:ClearLines()
 	GameTooltip:AddLine(L.WEEKLY_TT_TITLE, theme.glow[1], theme.glow[2], theme.glow[3])
 	GameTooltip:AddDoubleLine(L.WEEKLY_TT_RESET, NS.FormatResetCountdown(w.secUntilReset), 0.8, 0.8, 0.8, 0.45, 0.85, 1)
@@ -1149,7 +1174,7 @@ local function ShowProgressTooltip(barHolder, kind)
 	local theme = NS:GetTheme()
 	local w = st.weekly
 
-	GameTooltip:SetOwner(barHolder, "ANCHOR_RIGHT")
+	GameTooltip:SetOwner(barHolder, GetSmartAnchor(barHolder, "ANCHOR_RIGHT"))
 	GameTooltip:ClearLines()
 	if kind == "rank" then
 		local rankTitle = (db.rankNumber or 0) > 0 and string.format(L.RANK_FMT, db.rankNumber, db.rankName or "") or L.RANK_UNKNOWN
@@ -1210,7 +1235,7 @@ local function ShowStatusTooltip(pill)
 	local info = NS.GetLiveTimerInfo and NS:GetLiveTimerInfo() or { queuesList = {} }
 	local ses = NS.session or {}
 
-	GameTooltip:SetOwner(pill, "ANCHOR_RIGHT")
+	GameTooltip:SetOwner(pill, GetSmartAnchor(pill, "ANCHOR_RIGHT"))
 	GameTooltip:ClearLines()
 	GameTooltip:AddLine(L.TT_TELEMETRY, 0.40, 0.85, 1.0)
 
@@ -1258,7 +1283,7 @@ local function ShowKPITooltip(card, kind)
 	local st = NS:ComputeStats()
 	local theme = NS:GetTheme()
 
-	GameTooltip:SetOwner(card, "ANCHOR_RIGHT")
+	GameTooltip:SetOwner(card, GetSmartAnchor(card, "ANCHOR_RIGHT"))
 	GameTooltip:ClearLines()
 	if kind == "wr" then
 		GameTooltip:AddLine(L.TT_WR_TITLE, theme.glow[1], theme.glow[2], theme.glow[3])
@@ -1313,7 +1338,7 @@ local function ShowSettingStepperTooltip(anchorFrame, kind)
 	local st = NS:ComputeStats()
 	local theme = NS:GetTheme()
 
-	GameTooltip:SetOwner(anchorFrame, "ANCHOR_RIGHT")
+	GameTooltip:SetOwner(anchorFrame, GetSmartAnchor(anchorFrame, "ANCHOR_RIGHT"))
 	GameTooltip:ClearLines()
 	if kind == "wr" then
 		GameTooltip:AddLine(L.WINRATE, theme.glow[1], theme.glow[2], theme.glow[3])
@@ -1597,7 +1622,7 @@ local function ShowMapTooltip(row)
 	local mwr = (ms.total > 0) and (ms.wins * 100 / ms.total) or 0
 	local ptsUnit = L.PTS_UNIT or "pts"
 
-	GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+	GameTooltip:SetOwner(row, GetSmartAnchor(row, "ANCHOR_RIGHT"))
 	GameTooltip:ClearLines()
 	GameTooltip:AddLine(row._mapName or L.UNKNOWN_MAP, theme.glow[1], theme.glow[2], theme.glow[3])
 	local bonusBG = NS.GetActiveBonusBGName and NS:GetActiveBonusBGName() or nil
@@ -1626,7 +1651,7 @@ local function ShowMatchTooltip(row)
 	local theme = NS:GetTheme()
 	local isWin = h.win and true or false
 
-	GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+	GameTooltip:SetOwner(row, GetSmartAnchor(row, "ANCHOR_RIGHT"))
 	GameTooltip:ClearLines()
 	local resTag = isWin and ("|cff44ee66" .. L.VICTORY .. "|r") or ("|cffff5555" .. L.DEFEAT .. "|r")
 	GameTooltip:AddLine((h.map or L.UNKNOWN_MAP) .. " — " .. resTag, theme.glow[1], theme.glow[2], theme.glow[3])
@@ -1750,6 +1775,14 @@ local function BuildHistoryTab(parent, theme)
 		bGloss:SetPoint("TOPRIGHT", -1, -1)
 		bGloss:SetHeight(2)
 		SetSolidColor(bGloss, 1, 1, 1, 0.14)
+		for edgeIdx = 1, 4 do
+			local eb = bar:CreateTexture(nil, "OVERLAY", nil, 2)
+			SetSolidColor(eb, 0, 0, 0, 0.65)
+			if edgeIdx == 1 then eb:SetPoint("TOPLEFT"); eb:SetPoint("TOPRIGHT"); eb:SetHeight(1)
+			elseif edgeIdx == 2 then eb:SetPoint("BOTTOMLEFT"); eb:SetPoint("BOTTOMRIGHT"); eb:SetHeight(1)
+			elseif edgeIdx == 3 then eb:SetPoint("TOPLEFT"); eb:SetPoint("BOTTOMLEFT"); eb:SetWidth(1)
+			else eb:SetPoint("TOPRIGHT"); eb:SetPoint("BOTTOMRIGHT"); eb:SetWidth(1) end
+		end
 
 		local stat = MakeText(row, "GameFontHighlightSmall", "RIGHT")
 		stat:SetPoint("RIGHT", -7, 0)
@@ -1794,7 +1827,7 @@ local function BuildHistoryTab(parent, theme)
 		elseif not tipTitle then
 			tipTitle = outLbl or Lc.FILTER_ACTIVE_TAG
 		end
-		GameTooltip:SetOwner(btn, "ANCHOR_RIGHT")
+		GameTooltip:SetOwner(btn, GetSmartAnchor(btn, "ANCHOR_RIGHT"))
 		GameTooltip:ClearLines()
 		GameTooltip:AddLine(tostring(tipTitle), 1.0, 0.84, 0.28)
 		GameTooltip:AddLine(Lc.TT_MAP_FILTER_HINT, 0.55, 0.82, 1.0, true)
@@ -2041,7 +2074,7 @@ local function BuildSettingsTab(parent, theme, db)
 	local function wireSimpleTooltip(btn, getTitle, getDesc)
 		btn:SetScript("OnEnter", function(b)
 			if not GameTooltip then return end
-			GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+			GameTooltip:SetOwner(b, GetSmartAnchor(b, "ANCHOR_RIGHT"))
 			GameTooltip:ClearLines()
 			GameTooltip:AddLine(getTitle(NS.L), theme.glow[1], theme.glow[2], theme.glow[3])
 			GameTooltip:AddLine(getDesc(NS.L), 0.85, 0.88, 0.94, true)
@@ -2140,7 +2173,7 @@ local function BuildSettingsTab(parent, theme, db)
 	langBtn:SetScript("OnEnter", function(btn)
 		if not GameTooltip then return end
 		local Lc = NS.L
-		GameTooltip:SetOwner(btn, "ANCHOR_RIGHT")
+		GameTooltip:SetOwner(btn, GetSmartAnchor(btn, "ANCHOR_RIGHT"))
 		GameTooltip:SetText(Lc.LANG_LABEL)
 		GameTooltip:AddLine(Lc.TT_LANG_SCROLL_HINT, 0.55, 0.85, 1.0)
 		GameTooltip:Show()
@@ -2162,7 +2195,7 @@ local function BuildSettingsTab(parent, theme, db)
 	soundBtn:SetScript("OnEnter", function(b)
 		if not GameTooltip then return end
 		local Lc = NS.L
-		GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+		GameTooltip:SetOwner(b, GetSmartAnchor(b, "ANCHOR_RIGHT"))
 		GameTooltip:ClearLines()
 		GameTooltip:AddLine(Lc.ALERTS_LABEL, theme.glow[1], theme.glow[2], theme.glow[3])
 		GameTooltip:AddLine(Lc.TT_SET_ALERTS_DESC, 0.85, 0.88, 0.94, true)
@@ -2177,7 +2210,7 @@ local function BuildSettingsTab(parent, theme, db)
 		if not GameTooltip then return end
 		local Lc = NS.L
 		local curPct = math.floor(NS.Clamp(tonumber(db.uiScale) or 1.0, 0.75, 1.35) * 100 + 0.5)
-		GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+		GameTooltip:SetOwner(b, GetSmartAnchor(b, "ANCHOR_RIGHT"))
 		GameTooltip:ClearLines()
 		GameTooltip:AddLine(string.format("%s (%d%%)", Lc.SCALE_LABEL, curPct), theme.glow[1], theme.glow[2], theme.glow[3])
 		GameTooltip:AddLine(Lc.TT_SET_SCALE_DESC, 0.85, 0.88, 0.94, true)
@@ -2324,7 +2357,7 @@ local function BuildSettingsTab(parent, theme, db)
 		if not GameTooltip then return end
 		local Lc = NS.L
 		local stCur = NS:ComputeStats()
-		GameTooltip:SetOwner(questRow, "ANCHOR_RIGHT")
+		GameTooltip:SetOwner(questRow, GetSmartAnchor(questRow, "ANCHOR_RIGHT"))
 		GameTooltip:ClearLines()
 		GameTooltip:AddLine(Lc.WEEKLY_TT_TITLE, theme.glow[1], theme.glow[2], theme.glow[3])
 		if db.autoQuests then
@@ -2461,7 +2494,7 @@ local function BuildSettingsTab(parent, theme, db)
 		local Lc = NS.L
 		local stCur = NS:ComputeStats()
 		local wk = stCur.weekly
-		GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+		GameTooltip:SetOwner(b, GetSmartAnchor(b, "ANCHOR_RIGHT"))
 		GameTooltip:ClearLines()
 		GameTooltip:AddLine(Lc.EST_CAP .. " / " .. Lc.EST_R14, theme.glow[1], theme.glow[2], theme.glow[3])
 		if stCur.seasonWeek and stCur.seasonWeeksTotal then
@@ -2888,11 +2921,13 @@ function NS:RefreshUI()
 				btn.ind:SetShown(active)
 				if active then
 					btn.text:SetTextColor(1, 0.88, 0.42)
+					SetBackdropBorder(btn, 0.86, 0.70, 0.28, 0.92)
 					ApplyGradient(btn._wrBg, "VERTICAL",
 						theme.header[1] * 1.15, theme.header[2] * 1.15, theme.header[3] * 1.15, 0.96,
 						theme.accent[1] * 0.25, theme.accent[2] * 0.25, theme.accent[3] * 0.25, 0.96)
 				else
 					btn.text:SetTextColor(0.68, 0.72, 0.78)
+					SetBackdropBorder(btn, theme.border[1], theme.border[2], theme.border[3], 0.65)
 					ApplyGradient(btn._wrBg, "VERTICAL", 0.04, 0.045, 0.07, 0.92, 0.07, 0.075, 0.11, 0.92)
 				end
 			end
@@ -3361,7 +3396,7 @@ local function ShowRankRoadmapTooltip(anchorFrame, anchorDir)
 	local weeklyCap = math.max(1, tonumber(db.weeklyCap) or 8400)
 	local pShort = L.PTS_SHORT or "p"
 
-	GameTooltip:SetOwner(anchorFrame, anchorDir or "ANCHOR_RIGHT")
+	GameTooltip:SetOwner(anchorFrame, GetSmartAnchor(anchorFrame, anchorDir or "ANCHOR_RIGHT"))
 	GameTooltip:ClearLines()
 	GameTooltip:AddLine(L.TT_ROADMAP_TITLE, 1.0, 0.84, 0.28)
 	GameTooltip:AddLine(L.TT_ROADMAP_LEGEND, 0.70, 0.74, 0.82)
@@ -3419,7 +3454,7 @@ local function ShowTooltip(selfFrame)
 	local theme = NS:GetTheme()
 	local w = st.weekly
 
-	GameTooltip:SetOwner(selfFrame, "ANCHOR_RIGHT")
+	GameTooltip:SetOwner(selfFrame, GetSmartAnchor(selfFrame, "ANCHOR_RIGHT"))
 	GameTooltip:ClearLines()
 	GameTooltip:AddLine("|cff" .. theme.classHex .. "Warlord|r|cffffcc33Rank|r |cff55ccffForever|r v" .. NS.VERSION .. " · " .. theme.className)
 
@@ -3543,7 +3578,7 @@ local function ShowMinimapTooltip(btn)
 		state, mapName, elapsed = NS:GetLivePrimaryStatus()
 	end
 
-	GameTooltip:SetOwner(btn, "ANCHOR_LEFT")
+	GameTooltip:SetOwner(btn, GetSmartAnchor(btn, "ANCHOR_LEFT"))
 	GameTooltip:ClearLines()
 	GameTooltip:AddLine("|cff" .. theme.classHex .. "Warlord|r|cffffcc33Rank|r |cff55ccffForever|r v" .. NS.VERSION .. " · " .. theme.className)
 	local rankTitle = (db.rankNumber or 0) > 0 and string.format(L.RANK_FMT, db.rankNumber, db.rankName or "") or L.RANK_UNKNOWN

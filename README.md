@@ -4,7 +4,7 @@
 
 # WarlordRank Forever
 
-![Version](https://img.shields.io/badge/version-5.4.0-cc2222)
+![Version](https://img.shields.io/badge/version-5.5.0-cc2222)
 ![Interface](https://img.shields.io/badge/WoW_Forever-16001%20%7C%2030300-f2b705)
 ![Languages](https://img.shields.io/badge/languages-10-2ea44f)
 ![License](https://img.shields.io/badge/license-MIT-blue)
@@ -28,7 +28,7 @@
   - **English** (`enUS`/`enGB`), **Español** (`esES`/`esMX`), **Português** (`ptBR`), **Deutsch** (`deDE`), **Français** (`frFR`), **Italiano** (`itIT`), **Русский** (`ruRU`), **한국어** (`koKR`), **简体中文** (`zhCN`), and **繁體中文** (`zhTW`).
   - Automatically follows your game client locale (`Auto`) or switches instantly without `/reload`.
 - **Standalone Draggable Minimap Icon:** Class-colored rank crest icon with color-coded queue/pop/weekly status dot and zero external libraries (`LibDBIcon` not required).
-- **Custom Brand Icon & Zero-Churn Performance:** Features a custom high-craft Warlord Rank 14 icon (`Media/Icon.tga` / `Media/Icon.png`), reusable scan buffers, idle-hidden `OnUpdate` frames, and `pcall` + secret-value guards compatible with modern WoW 12.0+ / Forever engine (`16001`) and 3.3.5a (`30300`).
+- **Custom Brand Icon, Data Self-Validation & Zero-Churn Performance:** Features a custom high-craft Warlord Rank 14 icon (`Media/Icon.tga` / `Media/Icon.png`), field-by-field SavedVariables validation & `NaN`/separator hardening (`NS:ValidateDB`), smart viewport-aware tooltips that stay inside the screen cleanly, reusable scan buffers, idle-hidden `OnUpdate` frames, and `pcall` + secret-value guards compatible with modern WoW 12.0+ / Forever engine (`16001`) and 3.3.5a (`30300`).
 
 ---
 
@@ -94,7 +94,7 @@
   - **Tarjeta izquierda:** Título interactivo con **Hoja de ruta de 14 Rangos**, indicador de **Semana de temporada (`S#/10`)**, barras animadas con destellos y segmento dorado de misiones pendientes en **Siguiente Rango**, **Cap Semanal** y **Meta Rango 14**, resumen interactivo de winrate y cola/BG, y **HK Totales / Hoy / Semana** + **Máximo Rango**.
   - **Tarjeta derecha:** Estado y cronómetro en vivo con tooltip interactivo, sesión actual (o resumen persistente de **Hoy** tras `/reload`), ritmo (`pts/h`), desglose de **HK Totales / Hoy / Ayer / Semana**, aumento semanal del cap y botones rápidos (`Norm/Bono` con clic derecho para restaurar auto, `Panel >`, `Sync`).
 - **Panel Completo en 3 Pestañas (`/wr`):** Resumen con hoja de ruta de 14 rangos (incluye línea divisoria del Cap Semanal), bordes y destellos dinámicos de hito (esmeralda en Cap, dorado en Rango 14) y etiqueta inline de Semana de Temporada en la barra del Cap, píldora de estado clicable (`Clic` abre Historial, `Clic der.` reinicia sesión), resumen diario/semanal persistente de BGs, alertas visuales al subir de rango o alcanzar el cap semanal, proyección interactiva en BGs/horas/días y ritmo necesario pre-reset; Historial con tarjeta de carrera PvP + **Rendimiento por Mapa** interactivo, filtros rápidos de **Últimas Partidas** (`Todo` / `V` / `D` / `B+`) y botón `[x]` para limpiar filtro (`Clic der` alterna Normal/Bono, `Shift+Clic der` borra una partida); y Ajustes con auto-detección de **BG con Bono Semanal**, vista previa en vivo de alertas (`Clic der.` en Alertas o `/wr sound test`), botón de **Escala** con rueda del ratón (`75%–135%` / `/wr scale`), controles independientes `Auto`/`Man`, rueda del ratón, **vista previa de simulación interactiva** y selector de idioma con rueda del ratón.
-- **Multidioma real (10 idiomas):** Español, English, Português, Deutsch, Français, Italiano, Русский, 한국어, 简体中文 y 繁體中文.
+- **Multidioma real (10 idiomas):** Español, English, Português, Deutsch, Français, Italiano, Русский, 한국어, 简体中文 y 繁體中文 (con tooltips inteligentes que evitan cortarse en los bordes de la pantalla y autovalidación de datos).
 
 ---
 

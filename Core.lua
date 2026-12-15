@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "5.4.0"
+NS.VERSION = "5.5.0"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -321,10 +321,17 @@ function NS.StripColors(str)
 end
 
 function NS.ParseNumber(str)
-	if type(str) == "number" then return str end
+	if type(str) == "number" then
+		if str ~= str or str == math.huge or str == -math.huge then return nil end
+		return str
+	end
 	if type(str) ~= "string" then return nil end
-	local clean = string.gsub(str, "[%s%.,]", "")
-	return tonumber(clean)
+	local clean = string.gsub(str, "\194\160", "")
+	clean = string.gsub(clean, "\226\128\175", "")
+	clean = string.gsub(clean, "[%s%.,]", "")
+	local num = tonumber(clean)
+	if not num or num ~= num or num == math.huge or num == -math.huge then return nil end
+	return num
 end
 
 function NS.Print(msg)
@@ -342,6 +349,7 @@ function NS.Debug(msg)
 end
 
 function NS.Clamp(val, minV, maxV)
+	if type(val) ~= "number" or val ~= val then return minV end
 	if val < minV then return minV end
 	if val > maxV then return maxV end
 	return val
@@ -426,7 +434,9 @@ function NS.FormatFullDateTime(ts)
 end
 
 function NS.FormatNumber(n)
-	n = math.floor((tonumber(n) or 0) + 0.5)
+	n = tonumber(n)
+	if not n or n ~= n or n == math.huge or n == -math.huge then return "0" end
+	n = math.floor(n + 0.5)
 	if n < 0 then
 		return "-" .. NS.FormatNumber(-n)
 	end
@@ -441,7 +451,9 @@ function NS.FormatNumber(n)
 end
 
 function NS.FormatCompact(n)
-	n = math.floor((tonumber(n) or 0) + 0.5)
+	n = tonumber(n)
+	if not n or n ~= n or n == math.huge or n == -math.huge then return "0" end
+	n = math.floor(n + 0.5)
 	if n >= 1000000 then
 		return string.format("%.1fM", n / 1000000)
 	elseif n >= 10000 then
@@ -778,6 +790,86 @@ local function CopyDefaults(src, dst)
 	end
 end
 
+local function FiniteNum(v, fallback)
+	v = tonumber(v)
+	if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then
+		return fallback
+	end
+	return v
+end
+
+function NS:ValidateDB(db)
+	db = db or self.db
+	if type(db) ~= "table" then return end
+
+	db.r14Target = math.floor(self.Clamp(FiniteNum(db.r14Target, self.R14_TARGET), self.R14_TARGET, 100000) + 0.5)
+	db.totalPoints = math.floor(self.Clamp(FiniteNum(db.totalPoints, 0), 0, 200000) + 0.5)
+	db.weeklyCapIncrease = math.floor(self.Clamp(FiniteNum(db.weeklyCapIncrease, 0), 0, 25000) + 0.5)
+	db.rankNumber = math.floor(self.Clamp(FiniteNum(db.rankNumber, 0), 0, 14) + 0.5)
+	db.highestRankNumber = math.floor(self.Clamp(FiniteNum(db.highestRankNumber, 0), db.rankNumber, 14) + 0.5)
+	if type(db.rankName) ~= "string" then db.rankName = "" end
+	if type(db.highestRankName) ~= "string" then db.highestRankName = "" end
+
+	if db.rankNumber >= 14 then
+		db.rankCurrent = 0
+		db.rankMax = 0
+	else
+		local expMax = self.GetExpectedRankMax and self:GetExpectedRankMax(db.rankNumber) or 750
+		local rawMax = FiniteNum(db.rankMax, expMax)
+		db.rankMax = math.max(1, math.floor(((rawMax >= 200 and rawMax <= 10000) and rawMax or expMax) + 0.5))
+		db.rankCurrent = math.floor(self.Clamp(FiniteNum(db.rankCurrent, 0), 0, db.rankMax) + 0.5)
+	end
+
+	db.hkToday = math.max(0, math.floor(FiniteNum(db.hkToday, 0) + 0.5))
+	db.hkYesterday = math.max(0, math.floor(FiniteNum(db.hkYesterday, 0) + 0.5))
+	db.hkYesterdayTracked = math.max(0, math.floor(FiniteNum(db.hkYesterdayTracked, 0) + 0.5))
+	db.hkWeek = math.max(0, math.floor(FiniteNum(db.hkWeek, 0) + 0.5))
+	db.hkLastWeek = math.max(0, math.floor(FiniteNum(db.hkLastWeek, 0) + 0.5))
+	db.hkLastWeekTracked = math.max(0, math.floor(FiniteNum(db.hkLastWeekTracked, 0) + 0.5))
+	db.hkLifetime = math.max(db.hkToday, db.hkWeek, math.floor(FiniteNum(db.hkLifetime, 0) + 0.5))
+
+	db.manualWinrate = math.floor(self.Clamp(FiniteNum(db.manualWinrate, 50), 0, 100) + 0.5)
+	db.manualQueueMin = math.floor(self.Clamp(FiniteNum(db.manualQueueMin, 9), 0, 60) * 2 + 0.5) / 2
+	db.manualMatchMin = math.floor(self.Clamp(FiniteNum(db.manualMatchMin, 14), 1, 60) + 0.5)
+	db.hoursPerDay = math.floor(self.Clamp(FiniteNum(db.hoursPerDay, 8), 0.5, 24) * 2 + 0.5) / 2
+	db.pendingQuests = math.floor(self.Clamp(FiniteNum(db.pendingQuests, 0), 0, 10) + 0.5)
+	db.expectedWeeklies = math.floor(self.Clamp(FiniteNum(db.expectedWeeklies, 1), 1, 10) + 0.5)
+	db.manualQuestPts = math.floor(self.Clamp(FiniteNum(db.manualQuestPts, self.QUEST_PTS), 100, 3000) + 0.5)
+	db.uiScale = math.floor(self.Clamp(FiniteNum(db.uiScale, 1.0), 0.75, 1.35) * 100 + 0.5) / 100
+	db.avIgnored = math.max(0, math.floor(FiniteNum(db.avIgnored, 0) + 0.5))
+
+	if db.activeTab ~= "overview" and db.activeTab ~= "history" and db.activeTab ~= "settings" then
+		db.activeTab = "overview"
+	end
+	if type(db.pos) ~= "table" then
+		db.pos = { point = "CENTER", relPoint = "CENTER", x = 0, y = 0 }
+	else
+		if type(db.pos.point) ~= "string" then db.pos.point = "CENTER" end
+		if type(db.pos.relPoint) ~= "string" then db.pos.relPoint = "CENTER" end
+		db.pos.x = math.floor(self.Clamp(FiniteNum(db.pos.x, 0), -4000, 4000) + 0.5)
+		db.pos.y = math.floor(self.Clamp(FiniteNum(db.pos.y, 0), -4000, 4000) + 0.5)
+	end
+	if type(db.minimap) ~= "table" then
+		db.minimap = { hide = false, angle = 220 }
+	else
+		db.minimap.hide = db.minimap.hide and true or false
+		db.minimap.angle = FiniteNum(db.minimap.angle, 220)
+	end
+
+	if type(db.history) ~= "table" then db.history = {} end
+	if type(db.queueSamples) ~= "table" then db.queueSamples = {} end
+	if type(db.dailyPlaySec) ~= "table" then db.dailyPlaySec = {} end
+	if type(db.knownWeeklyQuests) ~= "table" then db.knownWeeklyQuests = {} end
+	if type(db.oneTimeCompletedQuests) ~= "table" then db.oneTimeCompletedQuests = {} end
+	if type(db.prevWeekCompletedIDs) ~= "table" then db.prevWeekCompletedIDs = {} end
+	if type(db.weeklyCompleted) ~= "table" then db.weeklyCompleted = {} end
+	if type(db.activeWeeklyList) ~= "table" then db.activeWeeklyList = {} end
+	if type(db.observedMapBonus) ~= "table" then db.observedMapBonus = {} end
+	if type(db.rankMaxByRank) ~= "table" then db.rankMaxByRank = {} end
+
+	self:SanitizeWeeklyCap(db, "validate")
+end
+
 function NS:EnsureDB()
 	if self.db and self.db == _G.WarlordRankDB and dbInitialized then
 		return self.db
@@ -871,7 +963,7 @@ function NS:EnsureDB()
 		end
 	end
 	self.db.useRealStats = (self.db.autoWR ~= false) and (self.db.autoQueue ~= false) and (self.db.autoMatch ~= false)
-	self:SanitizeWeeklyCap(self.db, "init")
+	self:ValidateDB(self.db)
 	dbInitialized = true
 	return self.db
 end
@@ -1899,6 +1991,7 @@ function NS:RecordMatch(mapName, isWin, queueSec, matchSec, customTime)
 			if self.CheckMilestones then self:CheckMilestones() end
 		end
 	end
+	entry.sessionCredited = (alreadyCreditedSession or earnedSessionPts > 0) and true or false
 	if not alreadyCreditedSession and earnedSessionPts > 0 then
 		self.session.pts = (self.session.pts or 0) + earnedSessionPts
 	end
