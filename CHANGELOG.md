@@ -1,5 +1,9 @@
 # Changelog
 
+## v5.5.1
+- **Hotfix — Login `EnsureDB`/`ValidateDB` Stack Overflow (`Core.lua`):**
+  - Fixed an infinite recursion on addon initialization where `NS:EnsureDB()` called `self:ValidateDB(self.db)` before setting `dbInitialized = true` while `NS:ValidateDB` invoked `self:GetExpectedRankMax()` (which called `self:EnsureDB()`). `ValidateDB` now reads `db.rankMaxByRank` / `RANK_TABLE` directly without re-entering `EnsureDB()`, and `EnsureDB()` sets `dbInitialized = true` before invoking `ValidateDB()`.
+
 ## v5.5.0
 - **Full Field Validation & Edge-Case Hardening (`Core.lua`, `Scanner.lua`):**
   - Added comprehensive field-by-field SavedVariables validation (`NS:ValidateDB` + `FiniteNum`) invoked on load/initialization and manual `/wr scan` syncs to clamp out-of-range metrics, reject corrupt types/`NaN`/`inf`, normalize HK floor invariants, and validate rank/cap boundaries cleanly.

@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "5.5.0"
+NS.VERSION = "5.5.1"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -814,7 +814,11 @@ function NS:ValidateDB(db)
 		db.rankCurrent = 0
 		db.rankMax = 0
 	else
-		local expMax = self.GetExpectedRankMax and self:GetExpectedRankMax(db.rankNumber) or 750
+		local rIdx = db.rankNumber
+		local tRow = self.RANK_TABLE and self.RANK_TABLE[rIdx + 1]
+		local expMax = (type(db.rankMaxByRank) == "table" and type(db.rankMaxByRank[rIdx]) == "number" and db.rankMaxByRank[rIdx] > 0 and db.rankMaxByRank[rIdx])
+			or (tRow and tRow.req)
+			or (750 + rIdx * 150)
 		local rawMax = FiniteNum(db.rankMax, expMax)
 		db.rankMax = math.max(1, math.floor(((rawMax >= 200 and rawMax <= 10000) and rawMax or expMax) + 0.5))
 		db.rankCurrent = math.floor(self.Clamp(FiniteNum(db.rankCurrent, 0), 0, db.rankMax) + 0.5)
@@ -963,8 +967,8 @@ function NS:EnsureDB()
 		end
 	end
 	self.db.useRealStats = (self.db.autoWR ~= false) and (self.db.autoQueue ~= false) and (self.db.autoMatch ~= false)
-	self:ValidateDB(self.db)
 	dbInitialized = true
+	self:ValidateDB(self.db)
 	return self.db
 end
 
@@ -1470,8 +1474,8 @@ function NS:GetWeeklySummary()
 	return cachedWeekly
 end
 
-function NS:GetExpectedRankMax(rankNum)
-	local db = self:EnsureDB()
+function NS:GetExpectedRankMax(rankNum, dbOverride)
+	local db = dbOverride or self:EnsureDB()
 	local r = math.max(0, math.floor(tonumber(rankNum) or 0))
 	if r >= 14 then
 		return 0, true
