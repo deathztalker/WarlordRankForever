@@ -638,7 +638,8 @@ function NS:UpdatePvPEmbedStatus()
 		if useToday then
 			emb.rSession:SetText(string.format("|cff72cfff%s|r %d%s-%d%s", L.TODAY_SHORT, tWins, L.W_SHORT, tLosses, L.L_SHORT))
 		else
-			local ptsText = (sPts > 0) and string.format("|cffffcc33+%d%s|r", sPts, L.PTS_SHORT or "p") or string.format("+%d%s", sPts, L.PTS_SHORT or "p")
+			local ptsStr = NS.FormatNumber(sPts)
+			local ptsText = (sPts > 0) and string.format("|cffffcc33+%s%s|r", ptsStr, L.PTS_SHORT or "p") or string.format("+%s%s", ptsStr, L.PTS_SHORT or "p")
 			emb.rSession:SetText(string.format("%d%s-%d%s (%s)", sWins, L.W_SHORT, sLosses, L.L_SHORT, ptsText))
 		end
 	end

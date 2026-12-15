@@ -788,7 +788,7 @@ function NS:SyncCharacterPvPStats(silent)
 	if changed and not silent and self.RefreshUI then
 		self:RefreshUI()
 	end
-	return changed
+	return changed, mfActive
 end
 
 -- Sonda directa a C_CurrencyInfo (WoW Forever puede exponer puntos de rango como moneda)
@@ -1542,7 +1542,7 @@ function NS:ScanWeeklyPvPQuests(silent)
 	-- Detectar entregas ocurridas en esta sesion (mision que estaba activa y acaba de completarse)
 	for qid, info in pairs(prevActiveSet) do
 		if not newActiveSet[qid] and SafeIsQuestFlaggedCompleted(qid) and not db.weeklyCompleted[qid] then
-			self:RecordWeeklyQuestTurnIn(qid, info.title, info.pts, info.verified)
+			self:RecordWeeklyQuestTurnIn(qid, info.title, info.pts, info.verified, true)
 		end
 	end
 
@@ -2108,9 +2108,11 @@ function NS:RunFullSync(printOk, printNone)
 		self:RefreshUI()
 	end
 	if ok and printOk then
-		NS.Print(string.format("%s R%d (%d/%d) | Total %d/%d (+%d cap)",
-			L.SCAN_OK, db.rankNumber or 0, db.rankCurrent or 0, db.rankMax or 0,
-			db.totalPoints or 0, db.weeklyCap or 0, db.weeklyCapIncrease or 0))
+		NS.Print(string.format("%s R%d (%s/%s) | Total %s/%s (+%s cap)",
+			L.SCAN_OK, db.rankNumber or 0,
+			NS.FormatNumber(db.rankCurrent or 0), NS.FormatNumber(db.rankMax or 0),
+			NS.FormatNumber(db.totalPoints or 0), NS.FormatNumber(db.weeklyCap or 0),
+			NS.FormatNumber(db.weeklyCapIncrease or 0)))
 	elseif not ok and printNone then
 		NS.Print(L.SCAN_NONE)
 	end
@@ -2261,9 +2263,9 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 		if event == "PLAYER_PVP_RANK_CHANGED" or event == "UPDATE_BATTLEFIELD_SCORE" then
 			autoFullScanAttempts = 0
 		end
-		local anyUp = NS:SyncCharacterPvPStats(true) and true or false
+		local anyUp, mfActive = NS:SyncCharacterPvPStats(true)
 		if NS:TrySyncFromCurrencyAPI(true) then anyUp = true end
-		if NS:TrySyncFromReputationAPI(true) then anyUp = true end
+		if not mfActive and NS:TrySyncFromReputationAPI(true) then anyUp = true end
 		if anyUp and NS.RefreshUI then NS:RefreshUI() end
 		if IsPvPFrameShown() then NS:ScheduleScan(0.2, true) end
 	elseif event == "UPDATE_FACTION" or event == "MAJOR_FACTION_RENOWN_LEVEL_CHANGED" or event == "MAJOR_FACTION_UNLOCKED" then
@@ -2320,12 +2322,13 @@ eventFrame:SetScript("OnEvent", function(_, event, arg1)
 				if db.oneTimeCompletedQuests then
 					db.oneTimeCompletedQuests[qid] = nil
 				end
-				NS:RecordWeeklyQuestTurnIn(qid, matchedTitle, matchedPts, matchedVer)
+				NS:RecordWeeklyQuestTurnIn(qid, matchedTitle, matchedPts, matchedVer, true)
 			end
 		end
 		NS:ScanWeeklyPvPQuests(true)
+		local _, mfActive = NS:TrySyncFromMajorFactionAPI(true)
 		NS:TrySyncFromCurrencyAPI(true)
-		NS:TrySyncFromReputationAPI(true)
+		if not mfActive then NS:TrySyncFromReputationAPI(true) end
 		if NS.RefreshUI then NS:RefreshUI() end
 		if IsPvPFrameShown() then NS:ScheduleScan(0.3, true) end
 	elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_ACCEPTED" or event == "QUEST_REMOVED" then

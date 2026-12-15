@@ -971,7 +971,8 @@ function NS:UpdateLiveStatusLine()
 		elseif streak <= -2 then
 			ui.sessionText:SetText(string.format("%d%s-%d%s |cffff6655(%d%s)|r", sWins, L.W_SHORT, sLosses, L.L_SHORT, math.abs(streak), L.L_SHORT))
 		else
-			local ptsText = (sPts > 0) and string.format("|cffffcc33+%d%s|r", sPts, L.PTS_SHORT or "p") or string.format("+%d%s", sPts, L.PTS_SHORT or "p")
+			local ptsStr = NS.FormatNumber(sPts)
+			local ptsText = (sPts > 0) and string.format("|cffffcc33+%s%s|r", ptsStr, L.PTS_SHORT or "p") or string.format("+%s%s", ptsStr, L.PTS_SHORT or "p")
 			ui.sessionText:SetText(string.format("%d%s-%d%s (%s)", sWins, L.W_SHORT, sLosses, L.L_SHORT, ptsText))
 		end
 	end
@@ -1052,7 +1053,7 @@ local function ShowWeeklyTooltip(cardFrame)
 		GameTooltip:AddLine(L.WEEKLY_TT_ACTIVE, 0.45, 0.88, 1.0)
 		for i = 1, #w.activeList do
 			local q = w.activeList[i]
-			local ptsTag = string.format(" (+%d%s%s)", q.pts or NS.QUEST_PTS, pShort, q.verified and "" or "*")
+			local ptsTag = string.format(" (+%s%s%s)", NS.FormatNumber(q.pts or NS.QUEST_PTS), pShort, q.verified and "" or "*")
 			local tag = (q.ready and ("|cff44ee66" .. L.WEEKLY_TT_READY_TAG .. "|r") or ("|cffffcc33" .. (q.progress or L.WEEKLY_TT_PROG_TAG) .. "|r")) .. ptsTag
 			GameTooltip:AddDoubleLine("  " .. tostring(q.title), tag, 0.92, 0.92, 0.92, 1, 1, 1)
 		end
@@ -1063,7 +1064,7 @@ local function ShowWeeklyTooltip(cardFrame)
 		GameTooltip:AddLine(L.WEEKLY_TT_COMPLETED, 0.35, 0.92, 0.55)
 		for i = 1, #w.completedList do
 			local c = w.completedList[i]
-			GameTooltip:AddLine(string.format("  [OK] %s (+%d%s)", tostring(c.title), c.pts or NS.QUEST_PTS, pShort), 0.85, 0.92, 0.85)
+			GameTooltip:AddLine(string.format("  [OK] %s (+%s%s)", tostring(c.title), NS.FormatNumber(c.pts or NS.QUEST_PTS), pShort), 0.85, 0.92, 0.85)
 		end
 	elseif (db.weeklyChatCompleted or 0) > 0 then
 		GameTooltip:AddLine(L.WEEKLY_TT_CHAT_COMP .. tostring(db.weeklyChatCompleted), 0.35, 0.92, 0.55)
@@ -1075,7 +1076,7 @@ local function ShowWeeklyTooltip(cardFrame)
 		if #(w.unpickedList or {}) > 0 then
 			for i = 1, #w.unpickedList do
 				local u = w.unpickedList[i]
-				GameTooltip:AddLine(string.format("  [!] %s (+%d%s)", tostring(u.title), u.pts or NS.QUEST_PTS, pShort), 0.95, 0.80, 0.45)
+				GameTooltip:AddLine(string.format("  [!] %s (+%s%s)", tostring(u.title), NS.FormatNumber(u.pts or NS.QUEST_PTS), pShort), 0.95, 0.80, 0.45)
 			end
 		else
 			for i = 1, #(w.unpickedTitles or {}) do
@@ -1602,8 +1603,8 @@ local function ShowMatchTooltip(row)
 	GameTooltip:AddDoubleLine(L.TT_MATCH_QUEUE, qStr, 0.8, 0.8, 0.8, 0.45, 0.88, 1.0)
 	-- Tooltip de duracion / cola / fecha / scroll de historial
 	GameTooltip:AddDoubleLine(L.TT_MATCH_DUR, NS.FormatMMSS(h.matchSec), 0.8, 0.8, 0.8, 0.92, 0.94, 0.98)
-	if #(NS:EnsureDB().history or {}) > 5 then
-		GameTooltip:AddLine(" ")
+	GameTooltip:AddLine(" ")
+	if #filteredMatchIndices > 5 then
 		GameTooltip:AddLine(L.TT_SCROLL_HIST, 0.55, 0.82, 1.0)
 	end
 	GameTooltip:AddLine(L.TT_MATCH_TOGGLE_BONUS, 1.0, 0.86, 0.34)
@@ -2073,7 +2074,7 @@ local function BuildSettingsTab(parent, theme, db)
 	end)
 	wireSimpleTooltip(minimapBtnOpt, function(Lc) return Lc.MINIMAP_LABEL end, function(Lc) return Lc.TT_SET_MINIMAP_DESC end)
 
-	local langBtn = MakeFlatButton(parent, 224, 21, L.LANG_LABEL .. ": Auto", theme, true)
+	local langBtn = MakeFlatButton(parent, 146, 21, L.LANG_LABEL .. ": Auto", theme, true)
 	langBtn:SetPoint("TOPLEFT", 12, -51)
 	langBtn.text:SetTextColor(1.0, 0.88, 0.42)
 	langBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
@@ -2112,8 +2113,8 @@ local function BuildSettingsTab(parent, theme, db)
 	end)
 	langBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
-	local soundBtn = MakeFlatButton(parent, 124, 21, L.ALERTS_LABEL .. ": ON", theme)
-	soundBtn:SetPoint("TOPRIGHT", -12, -51)
+	local soundBtn = MakeFlatButton(parent, 100, 21, L.ALERTS_LABEL .. ": ON", theme)
+	soundBtn:SetPoint("LEFT", langBtn, "RIGHT", 4, 0)
 	soundBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 	soundBtn:SetScript("OnClick", function(_, mouseBtn)
 		if mouseBtn == "RightButton" then
@@ -2136,6 +2137,59 @@ local function BuildSettingsTab(parent, theme, db)
 		GameTooltip:Show()
 	end)
 	soundBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+
+	local scalePresets = { 0.80, 0.90, 1.00, 1.10, 1.20, 1.30 }
+	local function showScaleTip(b)
+		if not GameTooltip then return end
+		local Lc = NS.L
+		local curPct = math.floor(NS.Clamp(tonumber(db.uiScale) or 1.0, 0.75, 1.35) * 100 + 0.5)
+		GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+		GameTooltip:ClearLines()
+		GameTooltip:AddLine(string.format("%s (%d%%)", Lc.SCALE_LABEL, curPct), theme.glow[1], theme.glow[2], theme.glow[3])
+		GameTooltip:AddLine(Lc.TT_SET_SCALE_DESC, 0.85, 0.88, 0.94, true)
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine(Lc.TT_SET_SCALE_HINT, 0.55, 0.85, 1.0)
+		GameTooltip:Show()
+	end
+	local function applyScaleVal(newSc, b)
+		db.uiScale = math.floor(NS.Clamp(tonumber(newSc) or 1.0, 0.75, 1.35) * 100 + 0.5) / 100
+		if NS.ApplyWindowScale then NS:ApplyWindowScale() end
+		NS:RefreshUI()
+		if GameTooltip and GameTooltip:IsOwned(b) then showScaleTip(b) end
+	end
+	local scaleBtn = MakeFlatButton(parent, 98, 21, L.SCALE_LABEL .. ": 100%", theme)
+	scaleBtn:SetPoint("TOPRIGHT", -12, -51)
+	scaleBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	if scaleBtn.EnableMouseWheel then
+		scaleBtn:EnableMouseWheel(true)
+		scaleBtn:SetScript("OnMouseWheel", function(b, delta)
+			local cur = tonumber(db.uiScale) or 1.0
+			applyScaleVal(cur + (delta > 0 and 0.05 or -0.05), b)
+		end)
+	end
+	scaleBtn:SetScript("OnClick", function(b, mouseBtn)
+		if mouseBtn == "RightButton" then
+			applyScaleVal(1.0, b)
+			NS.Print(string.format(NS.L.SCALE_SET_FMT, 100))
+		else
+			local cur = tonumber(db.uiScale) or 1.0
+			local back = IsShiftKeyDown and IsShiftKeyDown()
+			local bestIdx = 3
+			local bestDiff = 99
+			for idx = 1, #scalePresets do
+				local d = math.abs(scalePresets[idx] - cur)
+				if d < bestDiff then
+					bestDiff = d
+					bestIdx = idx
+				end
+			end
+			local nextIdx = back and ((bestIdx - 2) % #scalePresets + 1) or (bestIdx % #scalePresets + 1)
+			applyScaleVal(scalePresets[nextIdx], b)
+			NS.Print(string.format(NS.L.SCALE_SET_FMT, math.floor(db.uiScale * 100 + 0.5)))
+		end
+	end)
+	scaleBtn:SetScript("OnEnter", showScaleTip)
+	scaleBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
 	local panel = CreateFrame("Frame", nil, parent)
 	panel:SetPoint("TOPLEFT", 12, -76)
@@ -2240,9 +2294,9 @@ local function BuildSettingsTab(parent, theme, db)
 		GameTooltip:ClearLines()
 		GameTooltip:AddLine(Lc.WEEKLY_TT_TITLE, theme.glow[1], theme.glow[2], theme.glow[3])
 		if db.autoQuests then
-			GameTooltip:AddDoubleLine(Lc.WEEKLY_TT_STATE, string.format("%d/%d (-%d %s)", stCur.weekly.completed, stCur.weekly.target, stCur.questBonus, Lc.PTS_UNIT or "pts"), 0.8, 0.8, 0.8, 1, 0.88, 0.40)
+			GameTooltip:AddDoubleLine(Lc.WEEKLY_TT_STATE, string.format("%d/%d (-%s %s)", stCur.weekly.completed, stCur.weekly.target, NS.FormatNumber(stCur.questBonus), Lc.PTS_UNIT or "pts"), 0.8, 0.8, 0.8, 1, 0.88, 0.40)
 		else
-			GameTooltip:AddDoubleLine(Lc.TT_ACTIVE_SOURCE, string.format("%d × %d = -%d %s", stCur.effectiveQuests, stCur.manualQuestPts or NS.QUEST_PTS, stCur.questBonus, Lc.PTS_UNIT or "pts"), 0.8, 0.8, 0.8, 0.45, 0.90, 1.0)
+			GameTooltip:AddDoubleLine(Lc.TT_ACTIVE_SOURCE, string.format("%d × %s = -%s %s", stCur.effectiveQuests, NS.FormatNumber(stCur.manualQuestPts or NS.QUEST_PTS), NS.FormatNumber(stCur.questBonus), Lc.PTS_UNIT or "pts"), 0.8, 0.8, 0.8, 0.45, 0.90, 1.0)
 		end
 		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine(Lc.TT_SET_QUESTS_DESC, 0.85, 0.88, 0.94, true)
@@ -2368,6 +2422,32 @@ local function BuildSettingsTab(parent, theme, db)
 	ApplyCardBackdrop(simBox, { 0.055, 0.060, 0.095, 0.96 }, { 0.030, 0.032, 0.052, 0.98 }, bd, 0.72)
 	AddCornerAccents(simBox, 0.80, 0.64, 0.26, 0.55, 4)
 	AttachHoverHighlight(simBox, theme.glow[1], theme.glow[2], theme.glow[3], 0.07)
+	simBox:SetScript("OnEnter", function(b)
+		if not GameTooltip then return end
+		local Lc = NS.L
+		local stCur = NS:ComputeStats()
+		local wk = stCur.weekly
+		GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+		GameTooltip:ClearLines()
+		GameTooltip:AddLine(Lc.EST_CAP .. " / " .. Lc.EST_R14, theme.glow[1], theme.glow[2], theme.glow[3])
+		if stCur.seasonWeek and stCur.seasonWeeksTotal then
+			GameTooltip:AddDoubleLine(Lc.TT_SEASON_WEEK, string.format(Lc.SEASON_WEEK_FMT, stCur.seasonWeek, stCur.seasonWeeksTotal), 0.8, 0.8, 0.8, 1.0, 0.86, 0.34)
+		end
+		if stCur.cap.net > 0 and (wk.secUntilReset or 0) > 3600 then
+			local reqH = stCur.cap.hours / (wk.secUntilReset / 86400)
+			local pr, pg, pb = 0.35, 0.92, 0.55
+			if reqH > stCur.hoursPerDay * 1.5 then
+				pr, pg, pb = 1.0, 0.42, 0.35
+			elseif reqH > stCur.hoursPerDay then
+				pr, pg, pb = 1.0, 0.80, 0.25
+			end
+			GameTooltip:AddDoubleLine(Lc.TT_CAP_PACE_NEED, string.format("%.1fh/%s", reqH, Lc.DAY_SHORT or "d"), 0.8, 0.8, 0.8, pr, pg, pb)
+		end
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine(Lc.TT_SIM_CLICK_HINT, 0.55, 0.85, 1.0)
+		GameTooltip:Show()
+	end)
+	simBox:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 	simBox:SetScript("OnMouseUp", function()
 		db.activeTab = "overview"
 		NS:RefreshUI()
@@ -2408,6 +2488,7 @@ local function BuildSettingsTab(parent, theme, db)
 	ui.minimapBtnOpt = minimapBtnOpt
 	ui.langBtn = langBtn
 	ui.soundBtn = soundBtn
+	ui.scaleBtn = scaleBtn
 	ui.questLbl = questLbl
 	ui.qAutoBtn = qAutoBtn
 	ui.questVal = questVal
@@ -2430,11 +2511,27 @@ local activeMapStats = nil
 local function SortMapKeysByTotal(a, b)
 	local ma = activeMapStats and activeMapStats[a]
 	local mb = activeMapStats and activeMapStats[b]
-	return (ma and ma.total or 0) > (mb and mb.total or 0)
+	local ta = ma and ma.total or 0
+	local tb = mb and mb.total or 0
+	if ta ~= tb then return ta > tb end
+	local pa = ma and ma.ptsSum or 0
+	local pb = mb and mb.ptsSum or 0
+	if pa ~= pb then return pa > pb end
+	return tostring(a) < tostring(b)
 end
 
 RefreshHistoryTab = function(st, db)
 	local L = NS.L
+	local history = db.history or {}
+	local rawTotal = #history
+	if rawTotal == 0 then
+		historyMapFilter = nil
+		historyOutcomeFilter = "all"
+		historyScroll = 0
+		mapScroll = 0
+	elseif historyMapFilter and not (st.byMap and st.byMap[historyMapFilter]) then
+		historyMapFilter = nil
+	end
 
 	-- Actualizar tarjeta de HK Totales y Estadisticas de Carrera
 	if ui.statHKLife then
@@ -2532,8 +2629,6 @@ RefreshHistoryTab = function(st, db)
 		end
 	end
 
-	local history = db.history or {}
-	local rawTotal = #history
 	for k in pairs(filteredMatchIndices) do filteredMatchIndices[k] = nil end
 	local nFilt = 0
 	if historyMapFilter or historyOutcomeFilter ~= "all" then
@@ -2861,7 +2956,7 @@ function NS:RefreshUI()
 			SetSolidColor(ui.weeklyStripe, 0.35, 0.75, 1.0, 1)
 			ui.weeklyText:SetTextColor(0.55, 0.85, 1.0)
 			ui.weeklyText:SetText(string.format(L.WEEKLY_MANUAL_FMT, st.effectiveQuests))
-			ui.weeklyBadge:SetText((st.questBonus or 0) > 0 and string.format("-%d%s", st.questBonus, pShort) or ("0" .. pShort))
+			ui.weeklyBadge:SetText((st.questBonus or 0) > 0 and string.format("-%s%s", NS.FormatNumber(st.questBonus), pShort) or ("0" .. pShort))
 			ui.weeklyBadge:SetTextColor(0.45, 0.90, 0.55)
 		elseif w.ready > 0 then
 			local readyQuest = nil
@@ -2908,7 +3003,7 @@ function NS:RefreshUI()
 			SetSolidColor(ui.weeklyStripe, theme.accent[1], theme.accent[2], theme.accent[3], 1)
 			ui.weeklyText:SetTextColor(theme.glow[1], theme.glow[2], theme.glow[3])
 			ui.weeklyText:SetText(string.format(L.WEEKLY_PROG_FMT, label))
-			ui.weeklyBadge:SetText(string.format("-%d%s", w.totalPendingPts or 0, pShort))
+			ui.weeklyBadge:SetText(string.format("-%s%s", NS.FormatNumber(w.totalPendingPts or 0), pShort))
 			ui.weeklyBadge:SetTextColor(0.85, 0.90, 0.96)
 		else
 			SetSolidColor(ui.weeklyStripe, 0.22, 0.84, 0.45, 1)
@@ -3014,11 +3109,20 @@ function NS:RefreshUI()
 			local sndOn = (db.soundAlerts ~= false)
 			ui.soundBtn.text:SetText(L.ALERTS_LABEL .. ": " .. (sndOn and "|cff44ee66ON|r" or "|cffff6655OFF|r"))
 		end
+		if ui.scaleBtn then
+			local scPct = math.floor(NS.Clamp(tonumber(db.uiScale) or 1.0, 0.75, 1.35) * 100 + 0.5)
+			ui.scaleBtn.text:SetText(L.SCALE_LABEL .. ": " .. tostring(scPct) .. "%")
+			if scPct ~= 100 then
+				ui.scaleBtn.text:SetTextColor(1.0, 0.86, 0.34)
+			else
+				ui.scaleBtn.text:SetTextColor(0.92, 0.94, 0.98)
+			end
+		end
 
 		ui.qAutoBtn.text:SetText(db.autoQuests and L.QUESTS_AUTO or L.QUESTS_MAN)
 		ui.qAutoBtn.text:SetTextColor(db.autoQuests and 0.35 or 0.45, db.autoQuests and 0.90 or 0.82, db.autoQuests and 0.55 or 1.0)
 		ui.questVal:SetText(tostring(st.effectiveQuests))
-		ui.questSub:SetText((st.questBonus or 0) > 0 and string.format("(-%d)", st.questBonus) or "(0)")
+		ui.questSub:SetText((st.questBonus or 0) > 0 and string.format("(-%s)", NS.FormatNumber(st.questBonus)) or "(0)")
 
 		ui.stepWR.value:SetText(string.format("%.0f%%", st.wrPct))
 		StyleAutoPill(ui.stepWR.autoBtn, st.autoWR, st.hasRealWR)

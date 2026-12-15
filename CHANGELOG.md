@@ -1,5 +1,15 @@
 # Changelog
 
+## v5.3.0
+- **Visual Settings Scale Button & Live Simulation Tooltip (`UI.lua`, `Core.lua`, `Locale.lua`):**
+  - Added a dedicated **Scale** control (`ui.scaleBtn`) next to Language & Alerts in **Settings** (`Left-click` cycles presets `80%–130%`, `Shift+Click` reverses, mouse-wheel fine-adjusts in `5%` increments `75%–135%`, and `Right-click` resets `100%`; `/wr scale` also refreshes the button live).
+  - Added an interactive hover tooltip to Settings' **Live Simulation Preview** box (`simBox`) showing Season Week (`W#/10`) and color-coded daily **Cap Pace Needed (`Xh/d`)**.
+- **Accuracy, Sync & History Edge-Case Fixes (`Core.lua`, `Scanner.lua`, `UI.lua`, `EmbedPvP.lua`):**
+  - Fixed **capped Battleground session inflation** in `Core.lua:RecordMatch` so playing BGs while already at Weekly Cap / R14 credits only the actual un-capped headroom (`earnedSessionPts`) to `session.pts`.
+  - Eliminated stale History filters/scroll offsets after clearing History (`rawTotal == 0`) or deleting the last match of a filtered map, fixed `ShowMatchTooltip` scroll hint threshold (`#filteredMatchIndices > 5`), and made `SortMapKeysByTotal` deterministic (`total -> ptsSum -> name`).
+  - Synced `TrySyncFromMajorFactionAPI(true)` alongside `QUEST_TURNED_IN` (`Scanner.lua`), eliminated redundant double `RefreshUI()` during quest turn-in scans, skipped redundant `TrySyncFromReputationAPI` when `mfActive == true`, and standardized `NS.FormatNumber()` across session status lines (`UI.lua` + `EmbedPvP.lua`), weekly quest point badges/tooltips, quest settings tooltips, and `RunFullSync` chat output.
+  - Updated all 10 official WoW languages with `100%` (`281/281`) key parity.
+
 ## v5.2.0
 - **Quest Scanner CPU & Memory Optimization (`Scanner.lua`, `Core.lua`):**
   - Added an O(1) fast path in `ExtractQuestRankReward` for already-verified PvP weekly quests and a 180-second negative session cache (`nonPvPQuestRetryAt`) for non-PvP quests so periodic scans no longer probe unrelated quest log entries via tooltip hyperlinks every 10 seconds.

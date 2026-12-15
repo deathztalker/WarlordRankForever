@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "5.2.0"
+NS.VERSION = "5.3.0"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -1880,6 +1880,7 @@ function NS:RecordMatch(mapName, isWin, queueSec, matchSec, customTime)
 		self.session.streak = (self.session.streak or 0) < 0 and (self.session.streak - 1) or -1
 	end
 
+	local earnedSessionPts = pts
 	if not alreadyCreditedTotal then
 		local prevTot = math.max(0, tonumber(db.totalPoints) or 0)
 		local curCap = tonumber(db.weeklyCap) or 0
@@ -1888,6 +1889,7 @@ function NS:RecordMatch(mapName, isWin, queueSec, matchSec, customTime)
 		if curCap >= 2700 and prevTot <= curCap then
 			addPts = math.min(pts, math.max(0, math.min(r14, curCap) - prevTot))
 		end
+		earnedSessionPts = addPts
 		if addPts > 0 then
 			db.totalPoints = prevTot + addPts
 			self:AdvanceRankPoints(addPts)
@@ -1896,8 +1898,8 @@ function NS:RecordMatch(mapName, isWin, queueSec, matchSec, customTime)
 			if self.CheckMilestones then self:CheckMilestones() end
 		end
 	end
-	if not alreadyCreditedSession then
-		self.session.pts = (self.session.pts or 0) + pts
+	if not alreadyCreditedSession and earnedSessionPts > 0 then
+		self.session.pts = (self.session.pts or 0) + earnedSessionPts
 	end
 
 	if self.RefreshUI then self:RefreshUI() end
@@ -2368,6 +2370,7 @@ SlashCmdList["WARLORDRANK"] = function(msg)
 		if sub == "reset" or sub == "default" or sub == "1" or sub == "100" or sub == "100%" then
 			db.uiScale = 1.0
 			if NS.ApplyWindowScale then NS:ApplyWindowScale() end
+			if NS.RefreshUI then NS:RefreshUI() end
 			NS.Print(string.format(L.SCALE_SET_FMT, 100))
 		else
 			local num = tonumber((string.gsub(sub, "%%$", "")))
@@ -2377,6 +2380,7 @@ SlashCmdList["WARLORDRANK"] = function(msg)
 			if num and num >= 0.75 and num <= 1.35 then
 				db.uiScale = math.floor(num * 100 + 0.5) / 100
 				if NS.ApplyWindowScale then NS:ApplyWindowScale() end
+				if NS.RefreshUI then NS:RefreshUI() end
 				NS.Print(string.format(L.SCALE_SET_FMT, math.floor(db.uiScale * 100 + 0.5)))
 			else
 				NS.Print(L.SCALE_USAGE)
