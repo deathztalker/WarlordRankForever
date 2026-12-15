@@ -1,5 +1,14 @@
 # Changelog
 
+## v5.4.0
+- **Visual Craft & Milestone Overhaul (`UI.lua`, `EmbedPvP.lua`):**
+  - Added dynamic milestone bar borders (`SetBarBorderColor`) and Rank Crest halo states (`_crestGlowMode`): Weekly Cap bars and the crest glow emerald (`(100% · OK)`) upon reaching cap, and Rank 14 / Rank Progress bars + crest shift to regal gold (`(100% · MAX)`) upon reaching Rank 14.
+  - Harmonized progress bar sparks with each bar's active gradient tint, added crisp quartile progress notches (`25% / 50% / 75%`) to the **Weekly Cap** bar, surfaced the **Season Week (`W#/10`)** directly on the Overview Cap bar label, and gave Bonus-active KPI cards a warm golden border (`kpiMode`).
+  - Added live queue/BG border glow (`lastFrameBorderMode`) when the dashboard is collapsed, balanced `1px` bottom accent trims (`botAccent`, `botTrim`) on the dashboard & milestone toast banner, crimson hover highlight on the close button (`closeBtn`), and chat summary confirmation when clicking the header `[S]` Sync button.
+- **Unified Formatting & Pre-Rollover Safeguard (`Core.lua`, `Locale.lua`, `UI.lua`, `EmbedPvP.lua`):**
+  - Standardized `NS.FormatNumber()` across all remaining number displays across all 10 languages: `CAP_INC_SHORT` (`+4,450/wk`), `EST_FOOT_CAP_FMT`, `TT_NET_FMT`, `RANK_TABLE_ROW` (`/wr ranks`), and `ui.hkBadge` (`+HK today`).
+  - Added pre-rollover `SanitizeWeeklyCap(db, "pre-rollover")` inside `Core.lua:CheckWeeklyRollover` before advancing seasonal caps.
+
 ## v5.3.0
 - **Visual Settings Scale Button & Live Simulation Tooltip (`UI.lua`, `Core.lua`, `Locale.lua`):**
   - Added a dedicated **Scale** control (`ui.scaleBtn`) next to Language & Alerts in **Settings** (`Left-click` cycles presets `80%–130%`, `Shift+Click` reverses, mouse-wheel fine-adjusts in `5%` increments `75%–135%`, and `Right-click` resets `100%`; `/wr scale` also refreshes the button live).

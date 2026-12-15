@@ -21,6 +21,7 @@ local lastOffY = nil
 local lastHostShown = nil
 local lastAnyPvPShown = false
 local lastStatusState = nil
+local lastFrameBorderMode = nil
 local lastStatusTextVal = nil
 local lastSessionKey = nil
 local lastActiveTab = nil
@@ -236,6 +237,7 @@ local function MakeFlatButton(parent, w, h, label, theme, goldStyle)
 	hl:SetPoint("BOTTOMRIGHT", -1, 1)
 	if hl.SetBlendMode then hl:SetBlendMode("ADD") end
 	SetSolidColor(hl, ac[1], ac[2], ac[3], 0.22)
+	b._hl = hl
 
 	local topHl = b:CreateTexture(nil, "HIGHLIGHT")
 	topHl:SetPoint("TOPLEFT", 1, -1)
@@ -409,8 +411,22 @@ local function SetBarFillGradient(widget, r, g, b)
 		local cR = _G.CreateColor(math.min(1, r * 1.18 + 0.06), math.min(1, g * 1.18 + 0.06), math.min(1, b * 1.18 + 0.06), 1)
 		tex:SetGradient("HORIZONTAL", cL, cR)
 	end
+	if widget.spark then
+		widget.spark:SetVertexColor(math.min(1, r * 0.45 + 0.58), math.min(1, g * 0.45 + 0.58), math.min(1, b * 0.45 + 0.58), 0.94)
+	end
 end
 UI.SetBarFillGradient = SetBarFillGradient
+
+local function SetBarBorderColor(widget, r, g, b, a)
+	if not widget or not widget.barEdges then return end
+	local alpha = a or 0.80
+	if widget._bdR == r and widget._bdG == g and widget._bdB == b and widget._bdA == alpha then return end
+	widget._bdR, widget._bdG, widget._bdB, widget._bdA = r, g, b, alpha
+	for i = 1, 4 do
+		SetSolidColor(widget.barEdges[i], r, g, b, alpha)
+	end
+end
+UI.SetBarBorderColor = SetBarBorderColor
 
 local function SetBarQuestPreview(widget, cur, bonus, maxV)
 	if not widget or not widget.questPreview or not widget.bar then return end
@@ -429,7 +445,7 @@ local function MakeProgressBar(parent, yOff, titleText, fillR, fillG, fillB, the
 
 	local lbl = MakeText(holder, "GameFontNormalSmall", "LEFT")
 	lbl:SetPoint("TOPLEFT", 0, 0)
-	lbl:SetWidth(compact and 98 or 118)
+	lbl:SetWidth(compact and 98 or 150)
 	lbl:SetText(titleText)
 	lbl:SetTextColor(0.95, 0.84, 0.54)
 
@@ -490,7 +506,7 @@ local function MakeProgressBar(parent, yOff, titleText, fillR, fillG, fillB, the
 			local tk = bar:CreateTexture(nil, "OVERLAY")
 			tk:SetSize(1, barH - 2)
 			tk:SetPoint("LEFT", bar, "LEFT", math.floor(bw * frac + 0.5), 0)
-			SetSolidColor(tk, 0, 0, 0, 0.42)
+			SetSolidColor(tk, 0, 0, 0, 0.36)
 		end
 	end
 
@@ -509,6 +525,7 @@ local function MakeProgressBar(parent, yOff, titleText, fillR, fillG, fillB, the
 	holder.label = lbl
 	holder.value = val
 	holder.bar = bar
+	holder.barEdges = brd
 	holder.spark = spark
 	holder.questPreview = questPreview
 	holder.questPreviewCap = questPreviewCap
@@ -952,6 +969,23 @@ function NS:UpdateLiveStatusLine()
 		end
 	end
 
+	if self.frame then
+		local fbMode = (NS.db and NS.db.collapsed and state) or "normal"
+		if lastFrameBorderMode ~= fbMode then
+			lastFrameBorderMode = fbMode
+			if fbMode == "confirm" then
+				SetBackdropBorder(self.frame, 1.0, 0.84, 0.20, 0.98)
+			elseif fbMode == "active" then
+				SetBackdropBorder(self.frame, 0.95, 0.30, 0.24, 0.94)
+			elseif fbMode == "queued" then
+				SetBackdropBorder(self.frame, 0.25, 0.78, 1.0, 0.92)
+			else
+				local bd = self:GetTheme().border
+				SetBackdropBorder(self.frame, bd[1], bd[2], bd[3], 0.92)
+			end
+		end
+	end
+
 	local ses = self.session or { wins = 0, losses = 0, pts = 0, streak = 0 }
 	local sWins, sLosses, sPts = ses.wins or 0, ses.losses or 0, ses.pts or 0
 	local streak = ses.streak or 0
@@ -1159,10 +1193,10 @@ local function ShowProgressTooltip(barHolder, kind)
 	else
 		GameTooltip:AddLine(L.R14_GOAL, 1, 0.82, 0.25)
 		GameTooltip:AddDoubleLine(L.TT_TOTAL_ACC, string.format("%s / %s (%.1f%%)", NS.FormatNumber(st.totalPts), NS.FormatNumber(st.r14Target), (st.totalPts * 100 / st.r14Target)), 0.8, 0.8, 0.8, 1, 1, 1)
-		GameTooltip:AddDoubleLine(L.TT_MISSING, string.format(L.TT_NET_FMT, st.r14.raw, st.r14.net), 0.8, 0.8, 0.8, 1, 0.88, 0.45)
+		GameTooltip:AddDoubleLine(L.TT_MISSING, string.format(L.TT_NET_FMT, NS.FormatNumber(st.r14.raw), NS.FormatNumber(st.r14.net)), 0.8, 0.8, 0.8, 1, 0.88, 0.45)
 		GameTooltip:AddDoubleLine(L.TT_EST, FormatGoalEstimate(st.r14, true, L.DONE), 0.8, 0.8, 0.8, 0.45, 0.90, 1.0)
 		if st.weeksToR14Cap and st.r14.net > 0 then
-			GameTooltip:AddDoubleLine(L.TT_R14_UNLOCK, string.format("~%d (%s)", st.weeksToR14Cap, string.format(L.CAP_INC_SHORT, st.capInc)), 0.8, 0.8, 0.8, 0.45, 0.92, 0.58)
+			GameTooltip:AddDoubleLine(L.TT_R14_UNLOCK, string.format("~%d (%s)", st.weeksToR14Cap, string.format(L.CAP_INC_SHORT, NS.FormatNumber(st.capInc))), 0.8, 0.8, 0.8, 0.45, 0.92, 0.58)
 		end
 	end
 	GameTooltip:Show()
@@ -1354,7 +1388,7 @@ local function BuildOverviewTab(parent, theme, db)
 	statusText:SetText(L.IDLE_STATUS)
 
 	local barRank = MakeProgressBar(parent, -28, L.NEXT_RANK, 0.92, 0.66, 0.16, theme, false, false)
-	local barCap  = MakeProgressBar(parent, -58, L.WEEKLY_CAP, ac[1], ac[2], ac[3], theme, false, false)
+	local barCap  = MakeProgressBar(parent, -58, L.WEEKLY_CAP, ac[1], ac[2], ac[3], theme, true, false)
 	local barR14  = MakeProgressBar(parent, -88, L.R14_GOAL, fc[1], fc[2], fc[3], theme, true, false)
 	for barKey, barHolder in pairs({ rank = barRank, cap = barCap, r14 = barR14 }) do
 		barHolder:EnableMouse(true)
@@ -2907,17 +2941,32 @@ function NS:RefreshUI()
 		ui.rankText:SetTextColor(0.68, 0.70, 0.75)
 	end
 	if (st.hkToday or 0) > 0 then
-		ui.hkBadge:SetText(string.format("%s: |cffffcc33%s|r (+%d)", L.HK_SHORT, NS.FormatCompact(st.hkLifetime), st.hkToday))
+		ui.hkBadge:SetText(string.format("%s: |cffffcc33%s|r (+%s)", L.HK_SHORT, NS.FormatCompact(st.hkLifetime), NS.FormatNumber(st.hkToday)))
 	else
 		ui.hkBadge:SetText(string.format("%s: |cffffcc33%s|r", L.HK_SHORT, NS.FormatCompact(st.hkLifetime)))
 	end
 	ui.dockBtn.text:SetText(db.docked and "F" or "A")
 
+	local crestMode = st.isR14 and "r14" or (st.isCapped and "cap" or "norm")
+	if ui._crestGlowMode ~= crestMode then
+		ui._crestGlowMode = crestMode
+		if crestMode == "r14" then
+			if ui.crestHalo then ui.crestHalo:SetVertexColor(1.0, 0.84, 0.24, 0.42) end
+			SetBackdropBorder(ui.crestFrame, 1.0, 0.86, 0.30, 1.0)
+		elseif crestMode == "cap" then
+			if ui.crestHalo then ui.crestHalo:SetVertexColor(0.24, 0.92, 0.54, 0.36) end
+			SetBackdropBorder(ui.crestFrame, 0.28, 0.90, 0.54, 0.96)
+		else
+			if ui.crestHalo then ui.crestHalo:SetVertexColor(theme.accent[1], theme.accent[2], theme.accent[3], 0.30) end
+			SetBackdropBorder(ui.crestFrame, 0.74, 0.58, 0.24, 0.95)
+		end
+	end
+
 	self:UpdateLiveStatusLine()
 
 	local tab = db.activeTab or "overview"
 	if not db.collapsed and tab == "overview" then
-		-- Barras suaves con Lerp + gradiente horizontal
+		-- Barras suaves con Lerp + gradiente horizontal + bordes de hito
 		if (db.rankNumber or 0) >= 14 or st.isR14 then
 			ui.barRank.value:SetText("|cff44ee66MAX (100%)|r")
 			SetBarTarget(ui.barRank, 1, 1, false)
@@ -2926,18 +2975,35 @@ function NS:RefreshUI()
 			SetBarWithText(ui.barRank, st.rankCur, st.rankMax)
 			SetBarFillGradient(ui.barRank, 0.92, 0.66, 0.16)
 		end
-		SetBarWithText(ui.barCap, st.totalPts, st.weeklyCap)
-		SetBarQuestPreview(ui.barCap, st.totalPts, st.questBonus, st.weeklyCap)
-		SetBarWithText(ui.barR14, st.totalPts, st.r14Target)
-		if st.isCapped then
-			SetBarFillGradient(ui.barCap, 0.22, 0.84, 0.48)
+		if st.seasonWeek and st.seasonWeeksTotal then
+			ui.barCap.label:SetText(string.format("%s · |cffffcc33%s|r", L.WEEKLY_CAP, string.format(L.SEASON_WEEK_FMT, st.seasonWeek, st.seasonWeeksTotal)))
 		else
-			SetBarFillGradient(ui.barCap, theme.accent[1], theme.accent[2], theme.accent[3])
+			ui.barCap.label:SetText(L.WEEKLY_CAP)
 		end
-		if st.isR14 then
-			SetBarFillGradient(ui.barR14, 1.0, 0.82, 0.22)
+		if st.isCapped then
+			ui.barCap.value:SetText(string.format("%s / %s |cff44ee66(100%% · OK)|r", NS.FormatNumber(st.totalPts), NS.FormatNumber(st.weeklyCap)))
+			SetBarTarget(ui.barCap, st.totalPts, st.weeklyCap, false)
+			SetBarFillGradient(ui.barCap, 0.22, 0.84, 0.48)
+			SetBarBorderColor(ui.barCap, 0.26, 0.92, 0.54, 0.96)
+			ui.barCap.label:SetTextColor(0.45, 0.95, 0.62)
 		else
+			SetBarWithText(ui.barCap, st.totalPts, st.weeklyCap)
+			SetBarFillGradient(ui.barCap, theme.accent[1], theme.accent[2], theme.accent[3])
+			SetBarBorderColor(ui.barCap, theme.border[1], theme.border[2], theme.border[3], 0.80)
+			ui.barCap.label:SetTextColor(0.95, 0.84, 0.54)
+		end
+		SetBarQuestPreview(ui.barCap, st.totalPts, st.questBonus, st.weeklyCap)
+		if st.isR14 then
+			ui.barR14.value:SetText(string.format("%s / %s |cffffd100(100%% · MAX)|r", NS.FormatNumber(st.totalPts), NS.FormatNumber(st.r14Target)))
+			SetBarTarget(ui.barR14, st.totalPts, st.r14Target, false)
+			SetBarFillGradient(ui.barR14, 1.0, 0.82, 0.22)
+			SetBarBorderColor(ui.barR14, 1.0, 0.84, 0.28, 0.98)
+			SetBarBorderColor(ui.barRank, 1.0, 0.84, 0.28, 0.98)
+		else
+			SetBarWithText(ui.barR14, st.totalPts, st.r14Target)
 			SetBarFillGradient(ui.barR14, theme.factionColor[1], theme.factionColor[2], theme.factionColor[3])
+			SetBarBorderColor(ui.barR14, theme.border[1], theme.border[2], theme.border[3], 0.80)
+			SetBarBorderColor(ui.barRank, theme.border[1], theme.border[2], theme.border[3], 0.80)
 		end
 
 		-- Semanales
@@ -3046,8 +3112,10 @@ function NS:RefreshUI()
 			if ui.kpiMode.topLine then
 				if bonusOn then
 					ApplyGradient(ui.kpiMode.topLine, "HORIZONTAL", 1.0, 0.78, 0.18, 0.85, 1.0, 0.90, 0.42, 0.45)
+					SetBackdropBorder(ui.kpiMode, 0.88, 0.70, 0.24, 0.88)
 				else
 					ApplyGradient(ui.kpiMode.topLine, "HORIZONTAL", theme.accent[1], theme.accent[2], theme.accent[3], 0.65, 0.96, 0.80, 0.30, 0.35)
+					SetBackdropBorder(ui.kpiMode, theme.border[1], theme.border[2], theme.border[3], 0.68)
 				end
 			end
 		end
@@ -3059,7 +3127,7 @@ function NS:RefreshUI()
 				L.YESTERDAY_SHORT, NS.FormatNumber(st.hkYesterday),
 				L.WEEK_SHORT, NS.FormatNumber(st.hkWeek)))
 			if st.capInc > 0 then
-				ui.hkStripRight:SetText(string.format(L.CAP_INC_SHORT, st.capInc))
+				ui.hkStripRight:SetText(string.format(L.CAP_INC_SHORT, NS.FormatNumber(st.capInc)))
 			elseif (st.highestRankNumber or 0) > 0 then
 				ui.hkStripRight:SetText(string.format(L.MAX_RANK_SHORT, st.highestRankNumber))
 			else
@@ -3073,7 +3141,7 @@ function NS:RefreshUI()
 
 		if st.weeksToR14Cap and st.r14.net > 0 then
 			ui.estFoot:SetText(string.format(L.EST_FOOT_CAP_FMT,
-				st.weeksToR14Cap, st.capInc, NS.FormatResetCountdown(w.secUntilReset)))
+				st.weeksToR14Cap, NS.FormatNumber(st.capInc), NS.FormatResetCountdown(w.secUntilReset)))
 		else
 			ui.estFoot:SetText(string.format(L.EST_FOOT_HK_FMT,
 				NS.FormatResetCountdown(w.secUntilReset), NS.FormatNumber(st.hkLifetime), NS.FormatNumber(st.hkToday), NS.FormatNumber(st.hkWeek)))
@@ -3169,6 +3237,12 @@ local function ShowMilestoneToast(titleText, subText, iconPath, r, g, b, forceSh
 		trim:SetHeight(2)
 		tf.trim = trim
 
+		local botTrim = tf:CreateTexture(nil, "ARTWORK", nil, 2)
+		botTrim:SetPoint("BOTTOMLEFT", 1, 1)
+		botTrim:SetPoint("BOTTOMRIGHT", -1, 1)
+		botTrim:SetHeight(1)
+		tf.botTrim = botTrim
+
 		local iconBg = CreateFrame("Frame", nil, tf)
 		iconBg:SetSize(36, 36)
 		iconBg:SetPoint("LEFT", 10, 0)
@@ -3213,6 +3287,9 @@ local function ShowMilestoneToast(titleText, subText, iconPath, r, g, b, forceSh
 	local cr, cg, cb = r or 1.0, g or 0.84, b or 0.28
 	SetBackdropBorder(toastFrame, cr, cg, cb, 0.96)
 	ApplyGradient(toastFrame.trim, "HORIZONTAL", cr, cg, cb, 0.95, 1.0, 0.92, 0.45, 0.95)
+	if toastFrame.botTrim then
+		ApplyGradient(toastFrame.botTrim, "HORIZONTAL", 1.0, 0.92, 0.45, 0.65, cr, cg, cb, 0.65)
+	end
 	toastFrame.title:SetText(titleText or "")
 	toastFrame.title:SetTextColor(cr, cg, cb)
 	toastFrame.sub:SetText(subText or "")
@@ -3766,6 +3843,12 @@ function NS:InitUI()
 	topAccent:SetHeight(2)
 	ApplyGradient(topAccent, "HORIZONTAL", ac[1], ac[2], ac[3], 1, 0.96, 0.78, 0.28, 1)
 
+	local botAccent = f:CreateTexture(nil, "ARTWORK", nil, 2)
+	botAccent:SetPoint("BOTTOMLEFT", 1, 1)
+	botAccent:SetPoint("BOTTOMRIGHT", -1, 1)
+	botAccent:SetHeight(1)
+	ApplyGradient(botAccent, "HORIZONTAL", 0.96, 0.78, 0.28, 0.55, ac[1], ac[2], ac[3], 0.55)
+
 	local headerBg = f:CreateTexture(nil, "BACKGROUND", nil, 2)
 	headerBg:SetPoint("TOPLEFT", 1, -3)
 	headerBg:SetPoint("TOPRIGHT", -1, -3)
@@ -3839,6 +3922,7 @@ function NS:InitUI()
 	-- Controles de cabecera
 	local closeBtn = MakeFlatButton(f, 18, 18, "x", theme)
 	closeBtn:SetPoint("TOPRIGHT", -8, -8)
+	if closeBtn._hl then SetSolidColor(closeBtn._hl, 0.95, 0.26, 0.24, 0.30) end
 	closeBtn:SetScript("OnClick", function()
 		db.shown = false
 		NS:UpdateDockLayout()
@@ -3888,7 +3972,7 @@ function NS:InitUI()
 	scanBtn:SetPoint("RIGHT", dockBtn, "LEFT", -3, 0)
 	scanBtn:SetScript("OnClick", function()
 		if ui.crestFlash then TriggerFlash(ui.crestFlash, ui.crestFlashAnim) end
-		if NS.RunFullSync then NS:RunFullSync(false, true) end
+		if NS.RunFullSync then NS:RunFullSync(true, true) end
 	end)
 	scanBtn:SetScript("OnEnter", function(btn)
 		if not GameTooltip then return end
@@ -4024,6 +4108,8 @@ function NS:InitUI()
 	BuildHistoryTab(tabHistory, theme)
 	BuildSettingsTab(tabSettings, theme, db)
 
+	ui.crestFrame = crestFrame
+	ui.crestHalo = crestHalo
 	ui.crestTex = crestTex
 	ui.crestFlash = crestFlash
 	ui.crestFlashAnim = crestFlashAnim

@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "5.3.0"
+NS.VERSION = "5.4.0"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -745,6 +745,7 @@ function NS:CheckWeeklyRollover()
 		db.holidayBonusMap = nil
 		db.holidayBonusAt = 0
 		self.baselineCappedWeek = nil
+		self:SanitizeWeeklyCap(db, "pre-rollover")
 		if self.SEASON_CAPS and #self.SEASON_CAPS > 0 then
 			local curWk = self:GetSeasonWeekForCap(db.weeklyCap or 2700)
 			local nextWk = self.Clamp(curWk + weeksElapsed, 1, #self.SEASON_CAPS)
@@ -2189,7 +2190,7 @@ function NS:PrintRankTable()
 		cum = cum + req
 		local curTag = ((db.rankNumber or 0) == (i - 1)) and " |cff44ee66<--|r" or ""
 		local wkStr = string.format(L.WEEK_NUM_SHORT, row.week)
-		self.Print(string.format(L.RANK_TABLE_ROW, row.rank, req, self.FormatNumber(cum), wkStr, curTag))
+		self.Print(string.format(L.RANK_TABLE_ROW, row.rank, self.FormatNumber(req), self.FormatNumber(cum), wkStr, curTag))
 	end
 end
 

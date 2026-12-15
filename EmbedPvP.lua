@@ -728,8 +728,10 @@ function NS:RefreshPvPEmbed(precomputedStats)
 	if UI.SetBarQuestPreview then UI.SetBarQuestPreview(emb.barCap, st.totalPts, st.questBonus, st.weeklyCap) end
 	if st.isCapped then
 		UI.SetBarFillGradient(emb.barCap, 0.22, 0.84, 0.48)
+		if UI.SetBarBorderColor then UI.SetBarBorderColor(emb.barCap, 0.26, 0.92, 0.54, 0.95) end
 	else
 		UI.SetBarFillGradient(emb.barCap, theme.accent[1], theme.accent[2], theme.accent[3])
+		if UI.SetBarBorderColor then UI.SetBarBorderColor(emb.barCap, theme.border[1], theme.border[2], theme.border[3], 0.80) end
 	end
 
 	local r14Pct = self.Clamp(st.totalPts / math.max(1, st.r14Target), 0, 1) * 100
@@ -738,8 +740,16 @@ function NS:RefreshPvPEmbed(precomputedStats)
 	UI.SetBarTarget(emb.barR14, st.totalPts, st.r14Target, false)
 	if st.isR14 then
 		UI.SetBarFillGradient(emb.barR14, 1.0, 0.82, 0.22)
+		if UI.SetBarBorderColor then
+			UI.SetBarBorderColor(emb.barR14, 1.0, 0.84, 0.28, 0.96)
+			UI.SetBarBorderColor(emb.barRank, 1.0, 0.84, 0.28, 0.96)
+		end
 	else
 		UI.SetBarFillGradient(emb.barR14, theme.factionColor[1], theme.factionColor[2], theme.factionColor[3])
+		if UI.SetBarBorderColor then
+			UI.SetBarBorderColor(emb.barR14, theme.border[1], theme.border[2], theme.border[3], 0.80)
+			UI.SetBarBorderColor(emb.barRank, theme.border[1], theme.border[2], theme.border[3], 0.80)
+		end
 	end
 
 	emb.lStats:SetText(string.format("WR %.0f%% · %s/%s %s/%s", st.wrPct, L.QUEUE, L.BG_SHORT, NS.FormatMin(st.queueMin), NS.FormatMin(st.matchMin)))
@@ -800,7 +810,7 @@ function NS:RefreshPvPEmbed(precomputedStats)
 
 		local maxRStr = (st.highestRankNumber or 0) > 0 and string.format(L.MAX_RANK_SHORT, st.highestRankNumber) or string.format("%s: %s", L.WEEK_SHORT, NS.FormatNumber(st.hkWeek))
 		if st.capInc > 0 then
-			emb.rCapInc:SetText(string.format("%s · %s", string.format(L.CAP_INC_SHORT, st.capInc), maxRStr))
+			emb.rCapInc:SetText(string.format("%s · %s", string.format(L.CAP_INC_SHORT, NS.FormatNumber(st.capInc)), maxRStr))
 		else
 			emb.rCapInc:SetText(string.format("%s: %s · %s", L.YESTERDAY_SHORT, NS.FormatNumber(st.hkYesterday), maxRStr))
 		end
