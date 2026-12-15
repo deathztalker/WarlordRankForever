@@ -100,7 +100,14 @@ local QUEST_KEYWORDS = {
 
 local questTooltipCache = {}
 local questTooltipRetryAt = {}
+local nonPvPQuestRetryAt = {}
 local lastChatGainPts, lastChatGainAt, lastChatGainEvent = 0, 0, nil
+
+function NS:ClearQuestScanCaches()
+	Wipe(nonPvPQuestRetryAt)
+	Wipe(questTooltipCache)
+	Wipe(questTooltipRetryAt)
+end
 
 local ACCENT_MAP = {
 	["\195\161"] = "a", ["\195\160"] = "a", ["\195\164"] = "a", ["\195\162"] = "a", ["\195\163"] = "a",
@@ -1007,10 +1014,40 @@ local function ParseTooltipDataForRankPts(tt)
 	return best
 end
 
+local function CheckRepListForRank(reps, fid)
+	if not NS.IsPlain(reps) or type(reps) ~= "table" then return nil end
+	for i = 1, #reps do
+		local r = reps[i]
+		if NS.IsPlain(r) and type(r) == "table" then
+			local rFid = NS.IsPlain(r.factionID) and tonumber(r.factionID) or nil
+			local rName = NS.IsPlain(r.factionName) and r.factionName or nil
+			if rFid == fid or NS.IsRankPointsCurrencyName(rName) then
+				local amt = ValidQuestPts((NS.IsPlain(r.rewardAmount) and r.rewardAmount)
+					or (NS.IsPlain(r.amount) and r.amount)
+					or (NS.IsPlain(r.value) and r.value))
+				if amt then return amt end
+			end
+		end
+	end
+	return nil
+end
+
 -- Deteccion dinamica de puntos de rango por mision (250p, 500p, 750p, 1000p, 1500p, etc.)
-local function ExtractQuestRankReward(questID, questIdx)
+local function ExtractQuestRankReward(questID, questIdx, isPvPTitle)
 	questID = tonumber(questID)
 	local db = NS:EnsureDB()
+	if questID and questID > 0 and db.knownWeeklyQuests and db.knownWeeklyQuests[questID] then
+		local _, kPts, kVer = NS.GetKnownQuestMeta(db.knownWeeklyQuests[questID])
+		if kVer and kPts and kPts > 0 then
+			return kPts, true
+		end
+	end
+	local nowT = (GetTime and GetTime()) or 0
+	if questID and questID > 0 and not isPvPTitle then
+		if nonPvPQuestRetryAt[questID] and nowT < nonPvPQuestRetryAt[questID] then
+			return nil, false
+		end
+	end
 	local rankCID = db.rankCurrencyID
 	local fid = NS.RANK_FACTION_ID or 2800
 
@@ -1052,32 +1089,19 @@ local function ExtractQuestRankReward(questID, questIdx)
 		end
 	end
 
-	-- Tier 1d: Reputaciones de recompensa (C_QuestLog & C_QuestInfoSystem -> Faccion 2800)
+	-- Tier 1d: Reputaciones de recompensa (C_QuestLog & C_QuestInfoSystem -> Faccion 2800, cero asignaciones)
 	if questID and questID > 0 then
-		for _, fn in ipairs({
-			_G.C_QuestLog and _G.C_QuestLog.GetQuestRewardReputations,
-			_G.C_QuestInfoSystem and _G.C_QuestInfoSystem.GetQuestRewardReputations,
-		}) do
-			if type(fn) == "function" then
-				local okR, reps = pcall(fn, questID)
-				if okR and NS.IsPlain(reps) and type(reps) == "table" then
-					for i = 1, #reps do
-						local r = reps[i]
-						if NS.IsPlain(r) and type(r) == "table" then
-							local rFid = NS.IsPlain(r.factionID) and tonumber(r.factionID) or nil
-							local rName = NS.IsPlain(r.factionName) and r.factionName or nil
-							if rFid == fid or NS.IsRankPointsCurrencyName(rName) then
-								local amt = ValidQuestPts((NS.IsPlain(r.rewardAmount) and r.rewardAmount)
-									or (NS.IsPlain(r.amount) and r.amount)
-									or (NS.IsPlain(r.value) and r.value))
-								if amt then
-									return amt, true
-								end
-							end
-						end
-					end
-				end
-			end
+		local qlRepFn = _G.C_QuestLog and _G.C_QuestLog.GetQuestRewardReputations
+		if type(qlRepFn) == "function" then
+			local okR, reps = pcall(qlRepFn, questID)
+			local amt = okR and CheckRepListForRank(reps, fid) or nil
+			if amt then return amt, true end
+		end
+		local qiRepFn = _G.C_QuestInfoSystem and _G.C_QuestInfoSystem.GetQuestRewardReputations
+		if type(qiRepFn) == "function" then
+			local okR, reps = pcall(qiRepFn, questID)
+			local amt = okR and CheckRepListForRank(reps, fid) or nil
+			if amt then return amt, true end
 		end
 	end
 
@@ -1138,7 +1162,6 @@ local function ExtractQuestRankReward(questID, questIdx)
 		if cached and cached > 0 then
 			return cached, true
 		end
-		local nowT = (GetTime and GetTime()) or 0
 		if not questTooltipRetryAt[questID] or nowT >= questTooltipRetryAt[questID] then
 			local foundPts = nil
 			if _G.C_TooltipInfo and type(_G.C_TooltipInfo.GetHyperlink) == "function" then
@@ -1154,6 +1177,9 @@ local function ExtractQuestRankReward(questID, questIdx)
 			else
 				questTooltipRetryAt[questID] = nowT + 10
 			end
+		end
+		if not isPvPTitle then
+			nonPvPQuestRetryAt[questID] = nowT + 180
 		end
 	end
 
@@ -1282,7 +1308,8 @@ function NS:InspectOpenQuestRewards()
 	end
 
 	if not pts and qid and qid > 0 then
-		local detPts = ExtractQuestRankReward(qid)
+		nonPvPQuestRetryAt[qid] = nil
+		local detPts = ExtractQuestRankReward(qid, nil, true)
 		if detPts and detPts > 0 then
 			pts = detPts
 		end
@@ -1463,8 +1490,9 @@ function NS:ScanWeeklyPvPQuests(silent)
 			for i = 1, numEntries do
 				local okQ, title, _, _, isHeader, _, isComplete, _, qid = pcall(GetQuestLogTitle, i)
 				if okQ and self.IsPlain(title) and not isHeader then
-					local detPts, detVer = ExtractQuestRankReward(qid, i)
-					if (detPts and detPts > 0) or MatchesPvPQuestTitle(title, qid, db) then
+					local isPvPTitle = MatchesPvPQuestTitle(title, qid, db)
+					local detPts, detVer = ExtractQuestRankReward(qid, i, isPvPTitle)
+					if (detPts and detPts > 0) or isPvPTitle then
 						local ready, progText = ExtractQuestProgress(i, isComplete, qid)
 						local item = buildQuestEntry(qid, title, ready, progText, detPts, detVer)
 						table.insert(activeList, item)
@@ -1484,8 +1512,9 @@ function NS:ScanWeeklyPvPQuests(silent)
 				if okI and self.IsPlain(info) and type(info) == "table" and not info.isHeader then
 					local qid = info.questID
 					local title = info.title
-					local detPts, detVer = ExtractQuestRankReward(qid, i)
-					if (detPts and detPts > 0) or MatchesPvPQuestTitle(title, qid, db) then
+					local isPvPTitle = MatchesPvPQuestTitle(title, qid, db)
+					local detPts, detVer = ExtractQuestRankReward(qid, i, isPvPTitle)
+					if (detPts and detPts > 0) or isPvPTitle then
 						local isComp = false
 						if _G.C_QuestLog.IsComplete and qid then
 							local okC, c = pcall(_G.C_QuestLog.IsComplete, qid)

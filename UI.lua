@@ -339,7 +339,8 @@ local function UpdateBarQuestPreview(widget)
 	end
 	widget.questPreview:Show()
 	if widget.questPreviewCap then widget.questPreviewCap:Show() end
-	if widget.questPreviewPulse and not (widget.questPreviewPulse.IsPlaying and widget.questPreviewPulse:IsPlaying()) then
+	if widget.questPreviewPulse and (not widget.IsVisible or widget:IsVisible())
+		and not (widget.questPreviewPulse.IsPlaying and widget.questPreviewPulse:IsPlaying()) then
 		widget.questPreviewPulse:Play()
 	end
 end
@@ -789,6 +790,13 @@ local function WatchPvPFrames()
 	end
 end
 
+function NS:ApplyWindowScale()
+	if not self.frame or not self.frame.SetScale then return end
+	local db = self:EnsureDB()
+	local sc = NS.Clamp(tonumber(db.uiScale) or 1.0, 0.75, 1.35)
+	self.frame:SetScale(sc)
+end
+
 function NS:ApplyWindowPosition()
 	if not self.frame then return end
 	local db = self:EnsureDB()
@@ -1005,16 +1013,16 @@ local function ShowHKTooltip(anchorFrame, anchorDir)
 	GameTooltip:AddDoubleLine(L.CAREER_BGS, string.format("%d%s - %d%s (%.0f%%)", st.wins, L.W_SHORT, st.losses, L.L_SHORT, st.wrPct), 0.8, 0.8, 0.8, 0.95, 0.95, 0.95)
 	local pShort = L.PTS_SHORT or "p"
 	if ((st.todayWins or 0) + (st.todayLosses or 0)) > 0 then
-		GameTooltip:AddDoubleLine("  " .. L.HK_TODAY, string.format("%d%s-%d%s (+%d%s)", st.todayWins, L.W_SHORT, st.todayLosses, L.L_SHORT, st.todayPts or 0, pShort), 0.72, 0.76, 0.84, 0.45, 0.90, 1.0)
+		GameTooltip:AddDoubleLine("  " .. L.HK_TODAY, string.format("%d%s-%d%s (+%s%s)", st.todayWins, L.W_SHORT, st.todayLosses, L.L_SHORT, NS.FormatNumber(st.todayPts or 0), pShort), 0.72, 0.76, 0.84, 0.45, 0.90, 1.0)
 	end
 	if ((st.weekWins or 0) + (st.weekLosses or 0)) > 0 then
-		GameTooltip:AddDoubleLine("  " .. L.HK_WEEK, string.format("%d%s-%d%s (+%d%s)", st.weekWins, L.W_SHORT, st.weekLosses, L.L_SHORT, st.weekPts or 0, pShort), 0.72, 0.76, 0.84, 0.45, 0.92, 0.58)
+		GameTooltip:AddDoubleLine("  " .. L.HK_WEEK, string.format("%d%s-%d%s (+%s%s)", st.weekWins, L.W_SHORT, st.weekLosses, L.L_SHORT, NS.FormatNumber(st.weekPts or 0), pShort), 0.72, 0.76, 0.84, 0.45, 0.92, 0.58)
 	end
 	if (st.totalPlaySec or 0) > 0 then
 		GameTooltip:AddDoubleLine(L.CAREER_PLAYTIME, string.format("%s (%d%s)", NS.FormatHours(st.totalPlaySec / 3600), st.activeDays or 0, L.DAY_SHORT or "d"), 0.8, 0.8, 0.8, 0.65, 0.85, 1.0)
 	end
 	if (st.capInc or 0) > 0 then
-		GameTooltip:AddDoubleLine(L.CAREER_CAP_INC, "+" .. tostring(st.capInc) .. " " .. (L.PTS_UNIT or "pts"), 0.8, 0.8, 0.8, 0.40, 0.92, 0.55)
+		GameTooltip:AddDoubleLine(L.CAREER_CAP_INC, "+" .. NS.FormatNumber(st.capInc) .. " " .. (L.PTS_UNIT or "pts"), 0.8, 0.8, 0.8, 0.40, 0.92, 0.55)
 	end
 	if (st.avIgnored or 0) > 0 then
 		GameTooltip:AddLine(string.format(L.AV_IGNORED_FMT, tostring(st.avIgnored)), 0.65, 0.65, 0.68)
@@ -1130,10 +1138,10 @@ local function ShowProgressTooltip(barHolder, kind)
 			GameTooltip:AddDoubleLine(L.TT_NEXT_CAP, NS.FormatNumber(st.nextCapTarget), 0.8, 0.8, 0.8, 0.58, 0.90, 0.68)
 		end
 		if st.capInc > 0 then
-			GameTooltip:AddDoubleLine(L.TT_CAP_INC, "+" .. tostring(st.capInc) .. " " .. (L.PTS_UNIT or "pts"), 0.8, 0.8, 0.8, 0.40, 0.92, 0.55)
+			GameTooltip:AddDoubleLine(L.TT_CAP_INC, "+" .. NS.FormatNumber(st.capInc) .. " " .. (L.PTS_UNIT or "pts"), 0.8, 0.8, 0.8, 0.40, 0.92, 0.55)
 		end
 		if st.questBonus > 0 then
-			GameTooltip:AddDoubleLine(L.TT_WEEKLY_BONUS, string.format("-%d %s (%d %s)", st.questBonus, L.PTS_UNIT or "pts", st.effectiveQuests, L.QUESTS_SHORT), 0.8, 0.8, 0.8, 1, 0.82, 0.30)
+			GameTooltip:AddDoubleLine(L.TT_WEEKLY_BONUS, string.format("-%s %s (%d %s)", NS.FormatNumber(st.questBonus), L.PTS_UNIT or "pts", st.effectiveQuests, L.QUESTS_SHORT), 0.8, 0.8, 0.8, 1, 0.82, 0.30)
 		end
 		GameTooltip:AddDoubleLine(L.TT_NET_REM, FormatGoalEstimate(st.cap, true, L.CAPPED_LABEL or L.DONE), 0.8, 0.8, 0.8, 0.45, 0.90, 1.0)
 		if st.cap.net > 0 and (w.secUntilReset or 0) > 3600 then
@@ -1190,16 +1198,20 @@ local function ShowStatusTooltip(pill)
 		or (streak < 0 and ("|cffff5555" .. string.format(L.STREAK_LOSS_FMT, math.abs(streak)) .. "|r"))
 		or "-"
 	local pShort = L.PTS_SHORT or "p"
-	GameTooltip:AddDoubleLine(L.TT_CUR_SESSION, string.format("%d%s-%d%s (+%d%s)", ses.wins or 0, L.W_SHORT, ses.losses or 0, L.L_SHORT, ses.pts or 0, pShort), 0.8, 0.8, 0.8, 1, 1, 1)
+	GameTooltip:AddDoubleLine(L.TT_CUR_SESSION, string.format("%d%s-%d%s (+%s%s)", ses.wins or 0, L.W_SHORT, ses.losses or 0, L.L_SHORT, NS.FormatNumber(ses.pts or 0), pShort), 0.8, 0.8, 0.8, 1, 1, 1)
 	if ((st.todayWins or 0) + (st.todayLosses or 0)) > 0 then
 		local tTime = ((st.todayPlaySec or 0) >= 60) and (" · " .. NS.FormatHours(st.todayPlaySec / 3600)) or ""
-		GameTooltip:AddDoubleLine(L.HK_TODAY, string.format("%d%s-%d%s (+%d%s)%s", st.todayWins, L.W_SHORT, st.todayLosses, L.L_SHORT, st.todayPts or 0, pShort, tTime), 0.8, 0.8, 0.8, 0.45, 0.90, 1.0)
+		GameTooltip:AddDoubleLine(L.HK_TODAY, string.format("%d%s-%d%s (+%s%s)%s", st.todayWins, L.W_SHORT, st.todayLosses, L.L_SHORT, NS.FormatNumber(st.todayPts or 0), pShort, tTime), 0.8, 0.8, 0.8, 0.45, 0.90, 1.0)
 	end
 	if ((st.weekWins or 0) + (st.weekLosses or 0)) > 0 then
-		GameTooltip:AddDoubleLine(L.HK_WEEK, string.format("%d%s-%d%s (+%d%s)", st.weekWins, L.W_SHORT, st.weekLosses, L.L_SHORT, st.weekPts or 0, pShort), 0.8, 0.8, 0.8, 0.45, 0.92, 0.58)
+		GameTooltip:AddDoubleLine(L.HK_WEEK, string.format("%d%s-%d%s (+%s%s)", st.weekWins, L.W_SHORT, st.weekLosses, L.L_SHORT, NS.FormatNumber(st.weekPts or 0), pShort), 0.8, 0.8, 0.8, 0.45, 0.92, 0.58)
 	end
 	GameTooltip:AddDoubleLine(L.TT_STREAK_PACE, string.format("%s · %s", streakStr, st.sessionPtsPerHour and string.format("%.0f/h", st.sessionPtsPerHour) or L.NO_DATA_TAG), 0.8, 0.8, 0.8, 1, 1, 1)
 	GameTooltip:AddDoubleLine(L.TT_AVERAGES, string.format("%s %.1fm · %s %.1fm", L.QUEUE, st.queueMin, L.MATCH, st.matchMin), 0.8, 0.8, 0.8, 0.78, 0.88, 1.0)
+	if pill and pill == ui.statusPill then
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine(L.TT_STATUS_CLICK_HINT, 0.55, 0.82, 1.0)
+	end
 	GameTooltip:Show()
 end
 UI.ShowStatusTooltip = ShowStatusTooltip
@@ -1303,6 +1315,20 @@ local function BuildOverviewTab(parent, theme, db)
 	ApplyCardBackdrop(statusPill, { 0.08, 0.085, 0.12, 0.94 }, { 0.04, 0.045, 0.07, 0.96 }, bd, 0.58)
 	statusPill:SetScript("OnEnter", function(p) ShowStatusTooltip(p) end)
 	statusPill:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
+	statusPill:SetScript("OnMouseUp", function(p, btn)
+		if btn == "RightButton" then
+			NS.session = { wins = 0, losses = 0, pts = 0, playSec = 0, streak = 0 }
+			lastSessionKey = nil
+			NS:RefreshUI()
+			NS.Print(NS.L.SESSION_CLEARED)
+			if GameTooltip and GameTooltip:IsOwned(p) then
+				ShowStatusTooltip(p)
+			end
+		else
+			db.activeTab = "history"
+			NS:RefreshUI()
+		end
+	end)
 	AttachHoverHighlight(statusPill, theme.glow[1], theme.glow[2], theme.glow[3], 0.08)
 
 	local statusDotBg = statusPill:CreateTexture(nil, "OVERLAY", nil, 1)
@@ -2088,12 +2114,28 @@ local function BuildSettingsTab(parent, theme, db)
 
 	local soundBtn = MakeFlatButton(parent, 124, 21, L.ALERTS_LABEL .. ": ON", theme)
 	soundBtn:SetPoint("TOPRIGHT", -12, -51)
-	soundBtn:SetScript("OnClick", function()
-		db.soundAlerts = not (db.soundAlerts ~= false)
-		NS:RefreshUI()
-		NS.Print(db.soundAlerts and NS.L.ALERTS_ON or NS.L.ALERTS_OFF)
+	soundBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	soundBtn:SetScript("OnClick", function(_, mouseBtn)
+		if mouseBtn == "RightButton" then
+			if NS.PreviewMilestoneAlert then NS:PreviewMilestoneAlert() end
+		else
+			db.soundAlerts = not (db.soundAlerts ~= false)
+			NS:RefreshUI()
+			NS.Print(db.soundAlerts and NS.L.ALERTS_ON or NS.L.ALERTS_OFF)
+		end
 	end)
-	wireSimpleTooltip(soundBtn, function(Lc) return Lc.ALERTS_LABEL end, function(Lc) return Lc.TT_SET_ALERTS_DESC end)
+	soundBtn:SetScript("OnEnter", function(b)
+		if not GameTooltip then return end
+		local Lc = NS.L
+		GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+		GameTooltip:ClearLines()
+		GameTooltip:AddLine(Lc.ALERTS_LABEL, theme.glow[1], theme.glow[2], theme.glow[3])
+		GameTooltip:AddLine(Lc.TT_SET_ALERTS_DESC, 0.85, 0.88, 0.94, true)
+		GameTooltip:AddLine(" ")
+		GameTooltip:AddLine(Lc.TT_SET_ALERTS_HINT, 0.55, 0.85, 1.0)
+		GameTooltip:Show()
+	end)
+	soundBtn:SetScript("OnLeave", function() if GameTooltip then GameTooltip:Hide() end end)
 
 	local panel = CreateFrame("Frame", nil, parent)
 	panel:SetPoint("TOPLEFT", 12, -76)
@@ -3005,9 +3047,9 @@ end
 
 local toastFrame = nil
 
-local function ShowMilestoneToast(titleText, subText, iconPath, r, g, b)
+local function ShowMilestoneToast(titleText, subText, iconPath, r, g, b, forceShow)
 	local db = NS:EnsureDB()
-	if db.soundAlerts == false or not _G.UIParent then return end
+	if (not forceShow and db.soundAlerts == false) or not _G.UIParent then return end
 	if not toastFrame then
 		local tf = CreateFrame("Frame", "WarlordRankToast", _G.UIParent)
 		tf:SetSize(304, 54)
@@ -3094,7 +3136,7 @@ local function ShowMilestoneToast(titleText, subText, iconPath, r, g, b)
 	end
 end
 
-function NS:TriggerRankCelebration(rankNum, rankName)
+function NS:TriggerRankCelebration(rankNum, rankName, forceShow)
 	if self.frame and self.frame:IsShown() and ui.crestFlash then
 		TriggerFlash(ui.crestFlash, ui.crestFlashAnim)
 	end
@@ -3107,7 +3149,8 @@ function NS:TriggerRankCelebration(rankNum, rankName)
 		NS.DISPLAY_NAME or "WarlordRank Forever",
 		string.format(L.MILESTONE_RANK_UP_FMT, rNum, rName),
 		rIcon,
-		1.0, 0.84, 0.28
+		1.0, 0.84, 0.28,
+		forceShow
 	)
 end
 
@@ -3130,6 +3173,7 @@ end
 local function ShowRankRoadmapTooltip(anchorFrame, anchorDir)
 	if not GameTooltip then return end
 	local db = NS:EnsureDB()
+	if NS.SanitizeWeeklyCap then NS:SanitizeWeeklyCap(db, "roadmap") end
 	local L = NS.L
 	local curRank = math.max(0, tonumber(db.rankNumber) or 0)
 	local totalPts = math.max(0, tonumber(db.totalPoints) or 0)
@@ -3146,26 +3190,27 @@ local function ShowRankRoadmapTooltip(anchorFrame, anchorDir)
 	for i = 1, #NS.RANK_TABLE do
 		local row = NS.RANK_TABLE[i]
 		local req = NS:GetExpectedRankMax(i - 1)
+		local reqStr = NS.FormatNumber(req)
 		cum = cum + req
 		local wkStr = string.format(L.WEEK_NUM_SHORT, row.week)
 		local lr, lg, lb, rr, rg, rb, leftStr, rightStr
 		if i <= curRank then
 			lr, lg, lb, rr, rg, rb = 0.35, 0.90, 0.52, 0.45, 0.86, 0.58
-			leftStr = string.format("[OK] R%02d (+%d)", i, req)
+			leftStr = string.format("[OK] R%02d (+%s)", i, reqStr)
 			rightStr = string.format("%s · %s", NS.FormatNumber(cum), wkStr)
 		elseif i == (curRank + 1) then
 			lr, lg, lb, rr, rg, rb = 1.0, 0.86, 0.28, 1.0, 0.90, 0.42
-			leftStr = string.format("> R%02d (+%d)", i, req)
-			rightStr = string.format("%s · -%d%s (%s)", NS.FormatNumber(cum), math.max(0, cum - totalPts), pShort, wkStr)
+			leftStr = string.format("> R%02d (+%s)", i, reqStr)
+			rightStr = string.format("%s · -%s%s (%s)", NS.FormatNumber(cum), NS.FormatNumber(math.max(0, cum - totalPts)), pShort, wkStr)
 		elseif cum <= weeklyCap then
 			lr, lg, lb, rr, rg, rb = 0.85, 0.90, 0.98, 0.78, 0.86, 0.96
-			leftStr = string.format("  R%02d (+%d)", i, req)
+			leftStr = string.format("  R%02d (+%s)", i, reqStr)
 			rightStr = string.format("%s · %s", NS.FormatNumber(cum), wkStr)
 		else
 			local is14 = (i == 14)
 			lr, lg, lb = is14 and 0.95 or 0.58, is14 and 0.78 or 0.62, is14 and 0.34 or 0.70
 			rr, rg, rb = lr, lg, lb
-			leftStr = string.format("  R%02d (+%d)", i, req)
+			leftStr = string.format("  R%02d (+%s)", i, reqStr)
 			rightStr = string.format("%s · %s", NS.FormatNumber(cum), wkStr)
 		end
 		GameTooltip:AddDoubleLine(leftStr, rightStr, lr, lg, lb, rr, rg, rb)
@@ -3200,12 +3245,20 @@ local function ShowTooltip(selfFrame)
 	local rankTitle = (db.rankNumber or 0) > 0 and string.format(L.RANK_FMT, db.rankNumber, db.rankName or "") or L.RANK_UNKNOWN
 	GameTooltip:AddDoubleLine(L.TT_CUR, rankTitle, 0.8, 0.8, 0.8, 1, 0.82, 0.25)
 	GameTooltip:AddDoubleLine(L.R14_GOAL .. ":", string.format("%s / %s", NS.FormatNumber(st.totalPts), NS.FormatNumber(st.r14Target)), 0.8, 0.8, 0.8, 1, 1, 1)
-	GameTooltip:AddDoubleLine(L.WEEKLY_CAP .. ":", string.format("%s / %s (%s %s)", NS.FormatNumber(st.totalPts), NS.FormatNumber(st.weeklyCap), L.RESET_SHORT, NS.FormatResetCountdown(w.secUntilReset)), 0.8, 0.8, 0.8, 1, 1, 1)
+	local capRight = string.format("%s / %s (%s %s)", NS.FormatNumber(st.totalPts), NS.FormatNumber(st.weeklyCap), L.RESET_SHORT, NS.FormatResetCountdown(w.secUntilReset))
+	if st.seasonWeek and st.seasonWeeksTotal then
+		capRight = string.format("%s · %s", capRight, string.format(L.SEASON_WEEK_FMT, st.seasonWeek, st.seasonWeeksTotal))
+	end
+	GameTooltip:AddDoubleLine(L.WEEKLY_CAP .. ":", capRight, 0.8, 0.8, 0.8, 1, 1, 1)
 	if st.capInc > 0 then
-		GameTooltip:AddDoubleLine(L.TT_CAP_INC, "+" .. tostring(st.capInc), 0.8, 0.8, 0.8, 0.4, 0.9, 0.5)
+		GameTooltip:AddDoubleLine(L.TT_CAP_INC, "+" .. NS.FormatNumber(st.capInc), 0.8, 0.8, 0.8, 0.4, 0.9, 0.5)
 	end
 	GameTooltip:AddDoubleLine(L.HK_LIFETIME, string.format("%s (%s %s · %s %s)", NS.FormatNumber(st.hkLifetime), L.TODAY_SHORT, NS.FormatNumber(st.hkToday), L.WEEK_SHORT, NS.FormatNumber(st.hkWeek)), 0.8, 0.8, 0.8, 0.95, 0.85, 0.5)
-	GameTooltip:AddDoubleLine(L.QUESTS_LABEL, string.format("%d/%d (-%d %s)", w.completed, w.target, st.questBonus, L.PTS_UNIT or "pts"), 0.8, 0.8, 0.8, 1, 0.85, 0.3)
+	if ((st.todayWins or 0) + (st.todayLosses or 0)) > 0 then
+		local pShort = L.PTS_SHORT or "p"
+		GameTooltip:AddDoubleLine(L.HK_TODAY, string.format("%d%s-%d%s (+%s%s)", st.todayWins, L.W_SHORT, st.todayLosses, L.L_SHORT, NS.FormatNumber(st.todayPts or 0), pShort), 0.8, 0.8, 0.8, 0.45, 0.90, 1.0)
+	end
+	GameTooltip:AddDoubleLine(L.QUESTS_LABEL, string.format("%d/%d (-%s %s)", w.completed, w.target, NS.FormatNumber(st.questBonus), L.PTS_UNIT or "pts"), 0.8, 0.8, 0.8, 1, 0.85, 0.3)
 	GameTooltip:AddDoubleLine(L.KPI_PACE .. ":", string.format("%.1fh/%s (%s) · %d", st.hoursPerDay, L.DAY_SHORT or "d", st.usingAutoHours and L.MEASURED_TAG or L.BASE_TAG, st.queueSamples or 0), 0.8, 0.8, 0.8, 0.4, 0.85, 1)
 	local bonusBG = NS.GetActiveBonusBGName and NS:GetActiveBonusBGName() or nil
 	if bonusBG and bonusBG ~= "" then
@@ -3553,6 +3606,14 @@ function NS:InitUI()
 				ui.barCap.questPreviewPulse:Play()
 			end
 		end
+		local wSum = NS.GetWeeklySummary and NS:GetWeeklySummary() or nil
+		if (db.autoQuests ~= false) and wSum and (wSum.ready or 0) > 0 and ui.weeklyPulse then
+			if not (ui.weeklyPulse.IsPlaying and ui.weeklyPulse:IsPlaying()) then
+				ui.weeklyPulse:Play()
+			end
+		end
+		lastStatusState = nil
+		if NS.UpdateLiveStatusLine then NS:UpdateLiveStatusLine() end
 	end
 	if f.CreateAnimationGroup then
 		local fadeIn = f:CreateAnimationGroup()
@@ -3874,6 +3935,7 @@ function NS:InitUI()
 
 	self.frame = f
 	CreateMinimapButton(theme)
+	self:ApplyWindowScale()
 	self:UpdateDockLayout()
 	self:RefreshUI()
 

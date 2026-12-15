@@ -7,7 +7,7 @@ _G[ADDON_NAME] = NS
 
 NS.NAME = ADDON_NAME
 NS.DISPLAY_NAME = "WarlordRank Forever"
-NS.VERSION = "5.1.0"
+NS.VERSION = "5.2.0"
 NS.AUTHOR = "Deathztalker (John Matias Ortiz Peñailillo)"
 NS.BATTLETAG = "Deathztalker#1444"
 NS.CHARACTER_CREDIT = "Augustø Pynøchet"
@@ -278,6 +278,7 @@ local DEFAULTS = {
 	docked = true,
 	embedPvP = true,
 	soundAlerts = true,
+	uiScale = 1.0,
 	shown = true,
 	collapsed = false,
 	activeTab = "overview",
@@ -1179,7 +1180,7 @@ function NS:SetKnownQuestMeta(qid, title, pts, verified, isOneTime)
 end
 
 -- Registra entrega de una mision PvP y aprende su titulo + puntos reales en knownWeeklyQuests
-function NS:RecordWeeklyQuestTurnIn(questID, title, pts, verified)
+function NS:RecordWeeklyQuestTurnIn(questID, title, pts, verified, silent)
 	self:CheckWeeklyRollover()
 	local db = self:EnsureDB()
 	local now = (GetTime and GetTime()) or 0
@@ -1214,11 +1215,11 @@ function NS:RecordWeeklyQuestTurnIn(questID, title, pts, verified)
 	end
 	self.lastWeeklyTurnInAt = now
 	self:MarkWeeklyDirty()
-	if self.RefreshUI then self:RefreshUI() end
+	if not silent and self.RefreshUI then self:RefreshUI() end
 end
 
 -- Detecta recompensas de mision PvP por chat (250p, 500p, 750p, 1000p, 1500p, etc.) sin duplicar
-function NS:RecordWeeklyChatReward(pts)
+function NS:RecordWeeklyChatReward(pts, silent)
 	pts = tonumber(pts)
 	if not pts or pts <= 0 then return end
 	self:CheckWeeklyRollover()
@@ -1230,7 +1231,7 @@ function NS:RecordWeeklyChatReward(pts)
 		local knownTitle = NS.GetKnownQuestMeta(db.knownWeeklyQuests and db.knownWeeklyQuests[qid])
 		local defTitle = (self.L and self.L.WEEKLY_DEFAULT_TITLE) or "PvP Weekly"
 		local title = (knownTitle ~= "" and knownTitle) or self.lastTurnedInQuest.title or (defTitle .. " #" .. tostring(qid))
-		self:RecordWeeklyQuestTurnIn(qid, title, pts, true)
+		self:RecordWeeklyQuestTurnIn(qid, title, pts, true, silent)
 		self.lastTurnedInQuest = nil
 		return
 	end
@@ -1243,7 +1244,7 @@ function NS:RecordWeeklyChatReward(pts)
 				db.weeklyCompleted[lid].pts = pts
 			end
 			self:MarkWeeklyDirty()
-			if self.RefreshUI then self:RefreshUI() end
+			if not silent and self.RefreshUI then self:RefreshUI() end
 		end
 		return
 	end
@@ -1264,7 +1265,7 @@ function NS:RecordWeeklyChatReward(pts)
 	self.lastWeeklyTurnInAt = now
 	self:MarkWeeklyDirty()
 	self:Debug(string.format("Recompensa +%dp detectada por chat -> semanal completada (%d)", pts, db.weeklyChatCompleted))
-	if self.RefreshUI then self:RefreshUI() end
+	if not silent and self.RefreshUI then self:RefreshUI() end
 end
 
 -- Resumen automatico del estado semanal (en cache, invalidado via MarkWeeklyDirty)
@@ -1639,9 +1640,9 @@ function NS:AdvanceRankPoints(delta)
 	end
 end
 
-function NS:PlayAlertSound(kind)
+function NS:PlayAlertSound(kind, forcePlay)
 	local db = self:EnsureDB()
-	if db.soundAlerts == false or type(_G.PlaySound) ~= "function" then return end
+	if (not forcePlay and db.soundAlerts == false) or type(_G.PlaySound) ~= "function" then return end
 	local sk = _G.SOUNDKIT
 	local sid
 	if kind == "rank" then
@@ -1653,6 +1654,19 @@ function NS:PlayAlertSound(kind)
 	end
 	if sid then
 		pcall(_G.PlaySound, sid, "Master")
+	end
+end
+
+function NS:PreviewMilestoneAlert()
+	local db = self:EnsureDB()
+	local curRank = math.max(0, tonumber(db.rankNumber) or 0)
+	local previewRank = curRank > 0 and curRank or 14
+	local rName = (self.GetLocalizedRankTitle and self:GetLocalizedRankTitle(previewRank))
+		or (type(db.rankName) == "string" and db.rankName ~= "" and db.rankName)
+		or "High Warlord"
+	self:PlayAlertSound("rank", true)
+	if self.TriggerRankCelebration then
+		self:TriggerRankCelebration(previewRank, rName, true)
 	end
 end
 
@@ -1706,7 +1720,7 @@ function NS:AddChatPoints(pts)
 		self.lastServerPtsRemaining = self.lastServerPtsRemaining - pts
 	end
 
-	self:RecordWeeklyChatReward(pts)
+	self:RecordWeeklyChatReward(pts, true)
 
 	local delta, sessionDelta = pts, pts
 	if IsBGBonusExtraPts(pts) then
@@ -2233,6 +2247,7 @@ SlashCmdList["WARLORDRANK"] = function(msg)
 			db.weeklyChatCompletedPts = 0
 			db.expectedWeeklies = 1
 			NS:MarkWeeklyDirty()
+			if NS.ClearQuestScanCaches then NS:ClearQuestScanCaches() end
 			if NS.ScanWeeklyPvPQuests then NS:ScanWeeklyPvPQuests() end
 			if NS.RefreshUI then NS:RefreshUI() end
 			NS.Print(L.WEEKLY_RESET_OK)
@@ -2313,9 +2328,14 @@ SlashCmdList["WARLORDRANK"] = function(msg)
 		if NS.RefreshUI then NS:RefreshUI() end
 		NS.Print(db.embedPvP and L.EMBED_ON or L.EMBED_OFF)
 	elseif cmd == "sound" or cmd == "alerts" or cmd == "alertas" then
-		db.soundAlerts = not (db.soundAlerts ~= false)
-		if NS.RefreshUI then NS:RefreshUI() end
-		NS.Print(db.soundAlerts and L.ALERTS_ON or L.ALERTS_OFF)
+		local sub = string.lower(string.match(rest or "", "^%s*(.-)%s*$"))
+		if sub == "test" or sub == "preview" or sub == "prueba" then
+			NS:PreviewMilestoneAlert()
+		else
+			db.soundAlerts = not (db.soundAlerts ~= false)
+			if NS.RefreshUI then NS:RefreshUI() end
+			NS.Print(db.soundAlerts and L.ALERTS_ON or L.ALERTS_OFF)
+		end
 	elseif cmd == "status" then
 		if NS.SyncCharacterPvPStats then NS:SyncCharacterPvPStats() end
 		local st = NS:ComputeStats()
@@ -2343,6 +2363,25 @@ SlashCmdList["WARLORDRANK"] = function(msg)
 		db.pos = { point = "CENTER", relPoint = "CENTER", x = 0, y = 0 }
 		if NS.ApplyWindowPosition then NS:ApplyWindowPosition() end
 		NS.Print(L.RESETPOS_OK)
+	elseif cmd == "scale" or cmd == "escala" then
+		local sub = string.lower(string.match(rest or "", "^%s*(.-)%s*$"))
+		if sub == "reset" or sub == "default" or sub == "1" or sub == "100" or sub == "100%" then
+			db.uiScale = 1.0
+			if NS.ApplyWindowScale then NS:ApplyWindowScale() end
+			NS.Print(string.format(L.SCALE_SET_FMT, 100))
+		else
+			local num = tonumber((string.gsub(sub, "%%$", "")))
+			if num and num >= 75 and num <= 135 then
+				num = num / 100
+			end
+			if num and num >= 0.75 and num <= 1.35 then
+				db.uiScale = math.floor(num * 100 + 0.5) / 100
+				if NS.ApplyWindowScale then NS:ApplyWindowScale() end
+				NS.Print(string.format(L.SCALE_SET_FMT, math.floor(db.uiScale * 100 + 0.5)))
+			else
+				NS.Print(L.SCALE_USAGE)
+			end
+		end
 	elseif cmd == "cap" or cmd == "limite" then
 		local sub = string.match(rest or "", "^%s*(%d+)%s*$")
 		if sub then

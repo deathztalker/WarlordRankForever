@@ -275,6 +275,10 @@ LOCALES.enUS = {
 	TT_MATCH_DELETE = "Shift+Right-click: remove this match",
 	MATCH_REMOVED_FMT = "Removed match: %s (%s)",
 	TT_QUEST_PTS_CLICK = "Manual mode: click (-pts) to cycle 500 / 750 / 1000 per quest",
+	TT_SET_ALERTS_HINT = "Click: toggle · Right-click: test alert",
+	TT_STATUS_CLICK_HINT = "Click: History · Right-click: Reset Session",
+	SCALE_SET_FMT = "Panel scale set to %d%%.",
+	SCALE_USAGE = "Usage: /wr scale <0.75-1.35> or /wr scale reset",
 
 	LOADED = "v%s loaded (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
 	SCAN_OK = "Scan complete:",
@@ -302,7 +306,7 @@ LOCALES.enUS = {
 	STATUS_LINE2_FMT = "WR %.0f%% (%d BG) | Queue %.1fm · BG %.1fm | Pace %.0f/h | Wk %d/%d (Pend %d) | Sync %s",
 	RANK_TABLE_HDR = "WoW Forever PvP Ranks (Total R14: 24,750 pts):",
 	RANK_TABLE_ROW = "  R%02d: +%d pts (Total %s · %s)%s",
-	HELP_LINE = "/wr · /wr ranks · /wr lang [code] · /wr embed · /wr minimap · /wr status · /wr share [bg|party] · /wr about · /wr scan",
+	HELP_LINE = "/wr · /wr ranks · /wr cap · /wr scale · /wr lang [code] · /wr embed · /wr minimap · /wr status · /wr share [bg|party] · /wr about · /wr scan",
 }
 
 LOCALES.esES = {
@@ -557,6 +561,10 @@ LOCALES.esES = {
 	TT_MATCH_DELETE = "Shift+Clic der: eliminar esta partida",
 	MATCH_REMOVED_FMT = "Partida eliminada: %s (%s)",
 	TT_QUEST_PTS_CLICK = "Modo manual: clic en (-pts) para rotar 500 / 750 / 1000 por misión",
+	TT_SET_ALERTS_HINT = "Clic: activar/desactivar · Clic der.: probar alerta",
+	TT_STATUS_CLICK_HINT = "Clic: Historial · Clic der.: Limpiar sesión",
+	SCALE_SET_FMT = "Escala del panel ajustada al %d%%.",
+	SCALE_USAGE = "Uso: /wr scale <0.75-1.35> o /wr scale reset",
 
 	LOADED = "v%s cargado (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
 	SCAN_OK = "Escaneo completado:",
@@ -584,7 +592,7 @@ LOCALES.esES = {
 	STATUS_LINE2_FMT = "WR %.0f%% (%d BG) | Cola %.1fm · BG %.1fm | Ritmo %.0f/h | Sem %d/%d (Pend %d) | Sync %s",
 	RANK_TABLE_HDR = "Rangos JcJ WoW Forever (Total R14: 24,750 pts):",
 	RANK_TABLE_ROW = "  R%02d: +%d pts (Total %s · %s)%s",
-	HELP_LINE = "/wr · /wr ranks · /wr lang [codigo] · /wr embed · /wr minimap · /wr status · /wr share [bg|party] · /wr about · /wr scan",
+	HELP_LINE = "/wr · /wr ranks · /wr cap · /wr scale · /wr lang [codigo] · /wr embed · /wr minimap · /wr status · /wr share [bg|party] · /wr about · /wr scan",
 }
 
 LOCALES.ptBR = {
@@ -839,6 +847,10 @@ LOCALES.ptBR = {
 	TT_MATCH_DELETE = "Shift+Clique dir: remover esta partida",
 	MATCH_REMOVED_FMT = "Partida removida: %s (%s)",
 	TT_QUEST_PTS_CLICK = "Modo manual: clique em (-pts) para alternar 500 / 750 / 1000 por missão",
+	TT_SET_ALERTS_HINT = "Clique: alternar · Clique dir.: testar alerta",
+	TT_STATUS_CLICK_HINT = "Clique: Histórico · Clique dir.: Limpar sessão",
+	SCALE_SET_FMT = "Escala do painel ajustada para %d%%.",
+	SCALE_USAGE = "Uso: /wr scale <0.75-1.35> ou /wr scale reset",
 
 	LOADED = "v%s carregado (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
 	SCAN_OK = "Escaneamento concluído:",
@@ -866,7 +878,7 @@ LOCALES.ptBR = {
 	STATUS_LINE2_FMT = "WR %.0f%% (%d BG) | Fila %.1fm · BG %.1fm | Ritmo %.0f/h | Sem %d/%d (Pend %d) | Sync %s",
 	RANK_TABLE_HDR = "Ranques JxJ WoW Forever (Total R14: 24,750 pts):",
 	RANK_TABLE_ROW = "  R%02d: +%d pts (Total %s · %s)%s",
-	HELP_LINE = "/wr · /wr ranks · /wr lang [código] · /wr embed · /wr minimap · /wr status · /wr share [bg|party] · /wr about · /wr scan",
+	HELP_LINE = "/wr · /wr ranks · /wr cap · /wr scale · /wr lang [código] · /wr embed · /wr minimap · /wr status · /wr share [bg|party] · /wr about · /wr scan",
 }
 
 LOCALES.deDE = {
@@ -1121,6 +1133,10 @@ LOCALES.deDE = {
 	TT_MATCH_DELETE = "Shift+Rechtsklick: Spiel entfernen",
 	MATCH_REMOVED_FMT = "Spiel entfernt: %s (%s)",
 	TT_QUEST_PTS_CLICK = "Manuell: Klick auf (-Pkt) wechselt 500 / 750 / 1000 pro Quest",
+	TT_SET_ALERTS_HINT = "Klick: umschalten · Rechtsklick: Alarm testen",
+	TT_STATUS_CLICK_HINT = "Klick: Verlauf · Rechtsklick: Sitzung zurücksetzen",
+	SCALE_SET_FMT = "Fensterskalierung auf %d%% gesetzt.",
+	SCALE_USAGE = "Verwendung: /wr scale <0.75-1.35> oder /wr scale reset",
 
 	LOADED = "v%s geladen (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
 	SCAN_OK = "Scan abgeschlossen:",
@@ -1148,7 +1164,7 @@ LOCALES.deDE = {
 	STATUS_LINE2_FMT = "WR %.0f%% (%d BG) | Warte %.1fm · BG %.1fm | Tempo %.0f/h | Wq %d/%d (Offen %d) | Sync %s",
 	RANK_TABLE_HDR = "WoW Forever PvP-Ränge (R14 Gesamt: 24,750 Pkt.):",
 	RANK_TABLE_ROW = "  R%02d: +%d Pkt. (Gesamt %s · %s)%s",
-	HELP_LINE = "/wr · /wr ranks · /wr lang [code] · /wr embed · /wr minimap · /wr status · /wr share [bg|party] · /wr about · /wr scan",
+	HELP_LINE = "/wr · /wr ranks · /wr cap · /wr scale · /wr lang [code] · /wr embed · /wr minimap · /wr status · /wr share [bg|party] · /wr about · /wr scan",
 }
 
 LOCALES.frFR = {
@@ -1403,6 +1419,10 @@ LOCALES.frFR = {
 	TT_MATCH_DELETE = "Shift+Clic droit : supprimer ce match",
 	MATCH_REMOVED_FMT = "Match supprimé : %s (%s)",
 	TT_QUEST_PTS_CLICK = "Manuel : clic sur (-pts) pour alterner 500 / 750 / 1000 par quête",
+	TT_SET_ALERTS_HINT = "Clic : basculer · Clic droit : tester l'alerte",
+	TT_STATUS_CLICK_HINT = "Clic : Historique · Clic droit : Réinit. session",
+	SCALE_SET_FMT = "Échelle du panneau réglée sur %d%%.",
+	SCALE_USAGE = "Utilisation : /wr scale <0.75-1.35> ou /wr scale reset",
 
 	LOADED = "v%s chargé (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
 	SCAN_OK = "Scan terminé :",
@@ -1430,7 +1450,7 @@ LOCALES.frFR = {
 	STATUS_LINE2_FMT = "WR %.0f%% (%d BG) | File %.1fm · BG %.1fm | Rythme %.0f/h | Heb %d/%d (Pend %d) | Sync %s",
 	RANK_TABLE_HDR = "Rangs JcJ WoW Forever (Total R14 : 24,750 pts) :",
 	RANK_TABLE_ROW = "  R%02d: +%d pts (Total %s · %s)%s",
-	HELP_LINE = "/wr · /wr ranks · /wr lang [code] · /wr embed · /wr minimap · /wr status · /wr share [bg|party] · /wr about · /wr scan",
+	HELP_LINE = "/wr · /wr ranks · /wr cap · /wr scale · /wr lang [code] · /wr embed · /wr minimap · /wr status · /wr share [bg|party] · /wr about · /wr scan",
 }
 
 LOCALES.itIT = {
@@ -1685,6 +1705,10 @@ LOCALES.itIT = {
 	TT_MATCH_DELETE = "Shift+Clic destro: elimina questa partita",
 	MATCH_REMOVED_FMT = "Partita rimossa: %s (%s)",
 	TT_QUEST_PTS_CLICK = "Manuale: clic su (-pti) per ruotare 500 / 750 / 1000 per missione",
+	TT_SET_ALERTS_HINT = "Clic: attiva/disattiva · Clic destro: testa avviso",
+	TT_STATUS_CLICK_HINT = "Clic: Cronologia · Clic destro: Azzera sessione",
+	SCALE_SET_FMT = "Scala del pannello impostata al %d%%.",
+	SCALE_USAGE = "Uso: /wr scale <0.75-1.35> oppure /wr scale reset",
 
 	LOADED = "v%s caricato (/wr · /wr ranks · /wr cap · /wr lang · /wr embed · /wr minimap · /wr status).",
 	SCAN_OK = "Scansione completata:",
@@ -1712,7 +1736,7 @@ LOCALES.itIT = {
 	STATUS_LINE2_FMT = "Vitt %.0f%% (%d BG) | Coda %.1fm · BG %.1fm | Ritmo %.0f/h | Sett %d/%d (Att %d) | Sync %s",
 	RANK_TABLE_HDR = "Gradi PvP WoW Forever (Totale R14: 24,750 pti):",
 	RANK_TABLE_ROW = "  R%02d: +%d pti (Totale %s · %s)%s",
-	HELP_LINE = "/wr · /wr ranks · /wr cap · /wr lang [cod] · /wr embed · /wr minimap · /wr status · /wr share [bg|party] · /wr about · /wr scan",
+	HELP_LINE = "/wr · /wr ranks · /wr cap · /wr scale · /wr lang [cod] · /wr embed · /wr minimap · /wr status · /wr share [bg|party] · /wr about · /wr scan",
 }
 
 LOCALES.ruRU = {
@@ -1967,6 +1991,10 @@ LOCALES.ruRU = {
 	TT_MATCH_DELETE = "Shift+ПКМ: удалить этот матч",
 	MATCH_REMOVED_FMT = "Матч удалён: %s (%s)",
 	TT_QUEST_PTS_CLICK = "Вручную: клик по (-очк) меняет 500 / 750 / 1000 за квест",
+	TT_SET_ALERTS_HINT = "ЛКМ: вкл/выкл · ПКМ: тест уведомления",
+	TT_STATUS_CLICK_HINT = "ЛКМ: История · ПКМ: Сброс сессии",
+	SCALE_SET_FMT = "Масштаб панели установлен на %d%%.",
+	SCALE_USAGE = "Использование: /wr scale <0.75-1.35> или /wr scale reset",
 
 	LOADED = "v%s загружен (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
 	SCAN_OK = "Скан завершен:",
@@ -1994,7 +2022,7 @@ LOCALES.ruRU = {
 	STATUS_LINE2_FMT = "WR %.0f%% (%d БГ) | Очер %.1fm · БГ %.1fm | Темп %.0f/ч | Нед %d/%d (Ост %d) | Синх %s",
 	RANK_TABLE_HDR = "PvP ранги WoW Forever (Всего для R14: 24,750 очк.):",
 	RANK_TABLE_ROW = "  R%02d: +%d очк. (Всего %s · %s)%s",
-	HELP_LINE = "/wr · /wr ranks · /wr lang [код] · /wr embed · /wr minimap · /wr status · /wr share [bg|party] · /wr about · /wr scan",
+	HELP_LINE = "/wr · /wr ranks · /wr cap · /wr scale · /wr lang [код] · /wr embed · /wr minimap · /wr status · /wr share [bg|party] · /wr about · /wr scan",
 }
 
 LOCALES.koKR = {
@@ -2249,6 +2277,10 @@ LOCALES.koKR = {
 	TT_MATCH_DELETE = "Shift+우클릭: 이 기록 삭제",
 	MATCH_REMOVED_FMT = "기록 삭제됨: %s (%s)",
 	TT_QUEST_PTS_CLICK = "수동 모드: (-점) 클릭으로 퀘스트당 500 / 750 / 1000 전환",
+	TT_SET_ALERTS_HINT = "클릭: 전환 · 우클릭: 알림 테스트",
+	TT_STATUS_CLICK_HINT = "클릭: 기록 · 우클릭: 세션 초기화",
+	SCALE_SET_FMT = "패널 크기가 %d%%로 설정되었습니다.",
+	SCALE_USAGE = "사용법: /wr scale <0.75-1.35> 또는 /wr scale reset",
 
 	LOADED = "v%s 로드됨 (/wr · /wr ranks · /wr cap · /wr lang · /wr embed · /wr minimap · /wr status).",
 	SCAN_OK = "스캔 완료:",
@@ -2276,7 +2308,7 @@ LOCALES.koKR = {
 	STATUS_LINE2_FMT = "승률 %.0f%% (%d전장) | 대기 %.1fm · 전장 %.1fm | 속도 %.0f/h | 주간 %d/%d (대기 %d) | 동기화 %s",
 	RANK_TABLE_HDR = "WoW Forever PvP 계급표 (14계급 총합: 24,750점):",
 	RANK_TABLE_ROW = "  R%02d: +%d점 (누적 %s · %s)%s",
-	HELP_LINE = "/wr · /wr ranks · /wr cap · /wr lang [코드] · /wr embed · /wr minimap · /wr status · /wr share [bg|party] · /wr about · /wr scan",
+	HELP_LINE = "/wr · /wr ranks · /wr cap · /wr scale · /wr lang [코드] · /wr embed · /wr minimap · /wr status · /wr share [bg|party] · /wr about · /wr scan",
 }
 
 LOCALES.zhCN = {
@@ -2531,6 +2563,10 @@ LOCALES.zhCN = {
 	TT_MATCH_DELETE = "Shift+右键: 删除此条记录",
 	MATCH_REMOVED_FMT = "已删除记录: %s (%s)",
 	TT_QUEST_PTS_CLICK = "手动模式: 点击 (-点数) 切换每个任务 500 / 750 / 1000",
+	TT_SET_ALERTS_HINT = "点击：开关 · 右键：测试提醒",
+	TT_STATUS_CLICK_HINT = "点击：历史 · 右键：清空本次",
+	SCALE_SET_FMT = "面板缩放已设为 %d%%。",
+	SCALE_USAGE = "用法：/wr scale <0.75-1.35> 或 /wr scale reset",
 
 	LOADED = "v%s 已加载 (/wr · /wr ranks · /wr lang · /wr embed · /wr minimap · /wr status · /wr about).",
 	SCAN_OK = "扫描完成:",
@@ -2558,7 +2594,7 @@ LOCALES.zhCN = {
 	STATUS_LINE2_FMT = "胜率 %.0f%% (%d 场) | 排队 %.1fm · 战斗 %.1fm | 速率 %.0f/h | 周常 %d/%d (待 %d) | 同步 %s",
 	RANK_TABLE_HDR = "WoW Forever PvP 军阶表 (R14 总计: 24,750 分):",
 	RANK_TABLE_ROW = "  R%02d: +%d 分 (总计 %s · %s)%s",
-	HELP_LINE = "/wr · /wr ranks · /wr cap · /wr lang [语言] · /wr embed · /wr minimap · /wr status · /wr share [bg|party] · /wr about · /wr scan",
+	HELP_LINE = "/wr · /wr ranks · /wr cap · /wr scale · /wr lang [语言] · /wr embed · /wr minimap · /wr status · /wr share [bg|party] · /wr about · /wr scan",
 }
 
 LOCALES.zhTW = {
@@ -2813,6 +2849,10 @@ LOCALES.zhTW = {
 	TT_MATCH_DELETE = "Shift+右鍵: 刪除此條紀錄",
 	MATCH_REMOVED_FMT = "已刪除紀錄: %s (%s)",
 	TT_QUEST_PTS_CLICK = "手動模式: 點擊 (-點數) 切換每個任務 500 / 750 / 1000",
+	TT_SET_ALERTS_HINT = "點擊：開關 · 右鍵：測試提醒",
+	TT_STATUS_CLICK_HINT = "點擊：歷史 · 右鍵：清空本次",
+	SCALE_SET_FMT = "面板縮放已設為 %d%%。",
+	SCALE_USAGE = "用法：/wr scale <0.75-1.35> 或 /wr scale reset",
 
 	LOADED = "v%s 已載入 (/wr · /wr ranks · /wr cap · /wr lang · /wr embed · /wr minimap · /wr status)。",
 	SCAN_OK = "掃描完成:",
@@ -2840,7 +2880,7 @@ LOCALES.zhTW = {
 	STATUS_LINE2_FMT = "勝率 %.0f%% (%d 場) | 排隊 %.1fm · 戰鬥 %.1fm | 速率 %.0f/h | 週常 %d/%d (待 %d) | 同步 %s",
 	RANK_TABLE_HDR = "WoW Forever PvP 軍階表 (R14 總計: 24,750 分):",
 	RANK_TABLE_ROW = "  R%02d: +%d 分 (總計 %s · %s)%s",
-	HELP_LINE = "/wr · /wr ranks · /wr cap · /wr lang [語言] · /wr embed · /wr minimap · /wr status · /wr share [bg|party] · /wr about · /wr scan",
+	HELP_LINE = "/wr · /wr ranks · /wr cap · /wr scale · /wr lang [語言] · /wr embed · /wr minimap · /wr status · /wr share [bg|party] · /wr about · /wr scan",
 }
 
 local ALIASES = {

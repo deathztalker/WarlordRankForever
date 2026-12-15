@@ -1,5 +1,17 @@
 # Changelog
 
+## v5.2.0
+- **Quest Scanner CPU & Memory Optimization (`Scanner.lua`, `Core.lua`):**
+  - Added an O(1) fast path in `ExtractQuestRankReward` for already-verified PvP weekly quests and a 180-second negative session cache (`nonPvPQuestRetryAt`) for non-PvP quests so periodic scans no longer probe unrelated quest log entries via tooltip hyperlinks every 10 seconds.
+  - Replaced per-call reputation API table allocations with zero-allocation `CheckRepListForRank()` checks, cleared caches on `/wr weekly reset` (`ClearQuestScanCaches`), and eliminated redundant double `RefreshUI()` calls when quest turn-ins overlap chat reward parsing.
+- **Animation Lifecycle & Number Formatting Polish (`UI.lua`):**
+  - Fixed `OnFrameShown()` so live queue/BG status pulses (`statusPulse`) and ready-weekly pulses (`weeklyPulse`) resume reliably upon reopening the frame, and guarded `UpdateBarQuestPreview` pulse playback with `widget:IsVisible()` so hidden bars never start background animations.
+  - Standardized `NS.FormatNumber()` across `ShowRankRoadmapTooltip`, `ShowTooltip`, `ShowProgressTooltip`, `ShowHKTooltip`, and `ShowStatusTooltip`, added `SanitizeWeeklyCap` inside the 14-Rank Roadmap tooltip, and surfaced Season Week (`W#/10`) + Today BG record inside `ShowTooltip`.
+- **UI Scaling, Clickable Status Pill & Live Alert Preview (`Core.lua`, `UI.lua`, `Locale.lua`):**
+  - Added `/wr scale <0.75-1.35|reset>` (`db.uiScale`) with `NS:ApplyWindowScale()` for clean scaling on ultrawide, 4K, or compact displays.
+  - Made the Overview `statusPill` interactive (`Left-click` opens History, `Right-click` resets current session) and added Right-click + `/wr sound test` live preview for the Milestone Toast Banner & audio cue (`NS:PreviewMilestoneAlert()`).
+  - Updated all 10 official WoW languages with `100%` (`277/277`) key and format-specifier parity.
+
 ## v5.1.0
 - **Capped-BG Safety, Rank 14 Max Status & Raid-Aware Sharing (`Core.lua`, `BattlegroundTracker.lua`, `UI.lua`):**
   - Prevented speculative Battleground match credits from pushing `db.totalPoints` above a verified `weeklyCap` (clamping auto-credit cleanly to remaining cap headroom) and ensured `SanitizeWeeklyCap` runs before printing match results in `FinishActiveMatch`.
