@@ -362,6 +362,28 @@ local function IsPvPFrameShown()
 	return false
 end
 
+-- CharacterFrame y PVEFrame contienen pestañas ajenas al PvP: que esten abiertos
+-- no significa que el panel de rango sea visible
+local SHARED_ROOT_NAMES = {
+	CharacterFrame = true,
+	PVEFrame = true,
+}
+
+local function SafeIsVisible(f)
+	if not SafeIsShown(f) or not f.IsVisible then return false end
+	local ok, visible = pcall(f.IsVisible, f)
+	return ok and NS.IsPlain(visible) and visible == true
+end
+
+local function IsPvPPanelVisible()
+	for i = 1, #PVP_ROOT_NAMES do
+		local name = PVP_ROOT_NAMES[i]
+		if not SHARED_ROOT_NAMES[name] and SafeIsVisible(_G[name]) then return true end
+	end
+	return cachedFrameObj ~= nil and cachedFrameObj ~= _G.CharacterFrame
+		and cachedFrameObj ~= _G.PVEFrame and SafeIsVisible(cachedFrameObj)
+end
+
 local function HookFrameOnce(f)
 	if not f or hookedPvPRoots[f] or (f.IsForbidden and f:IsForbidden()) or not f.HookScript then
 		return
@@ -2067,8 +2089,10 @@ function NS:ScanPvPUI(forceFull)
 	end
 
 	-- Solo usar EnumerateFrames cuando falta alguno de los datos clave o al solicitar escaneo completo
-	local allowAutoFull = IsPvPFrameShown() and autoFullScanAttempts < 2
-	if forceFull or ((not gotTotal or (not gotRankPts and not mfActive)) and allowAutoFull) or (not gotRankPts and not mfActive and not db.rankMaxVerified and IsPvPFrameShown() and autoFullScanAttempts < 3) then
+	-- y el panel PvP está realmente visible: recorrer toda la UI al abrir el personaje congela el juego
+	local panelVisible = IsPvPPanelVisible()
+	local allowAutoFull = panelVisible and autoFullScanAttempts < 2
+	if forceFull or ((not gotTotal or (not gotRankPts and not mfActive)) and allowAutoFull) or (not gotRankPts and not mfActive and not db.rankMaxVerified and panelVisible and autoFullScanAttempts < 3) then
 		autoFullScanAttempts = autoFullScanAttempts + 1
 		ResetScanBuffers()
 		EnumerateAllVisibleFrames()
